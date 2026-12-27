@@ -1,0 +1,44 @@
+# Secrets and keys — never commit
+.env
+.env.*
+!.env.example
+keys/
+*.pem
+*.key
+
+# Local data and caches
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+data/dev/
+data/test/
+cache/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.coverage*
+dist/
+build/
+
+# Node / Hardhat
+node_modules/
+artifacts/
+cache/
+coverage/
+contracts/typechain-types/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Generated test scratch
+tests/vectors/_generated/
