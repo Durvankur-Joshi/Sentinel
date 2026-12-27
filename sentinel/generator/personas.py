@@ -1,0 +1,344 @@
+"""Synthetic log batch generator for the three demo personas (spec section 14).
+
+Deterministic per (persona, seed). Timestamps are placed relative to a fixed
+anchor date [ASSUMPTION] so the dev/test splits are reproducible forever and
+every generated event is already in the past.
+
+Personas (v1):
+- genuine:       ~4 weeks, 8-12 sessions, varied gap CV 0.5-1.2, lognormal
+                 durations (median 3/10/25/60/120 min by difficulty, sigma 0.4),
+                 success 72-94%, varied artifacts.
+- padded:        >70% difficulty-1 tasks, idle share 65-85%, near-duplicate
+                 artifacts from three themes (one number changed per copy).
+- scripted_fake: gap CV 0.02-0.1, durations below the difficulty minimum,
+                 42-50 completed tasks within about 20 minutes (40+/hour),
+                 one artifact template with one number changed per copy.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import random
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sentinel.canon import canon
+from sentinel.constants import DIFFICULTY_MIN_SECONDS, GENESIS_PREV_HASH
+from sentinel.crypto import b64u, sha256
+from sentinel.generator import artifacts
+from sentinel.generator.mock_signer import MockRingsSigner
+
+PERSONAS: tuple[str, ...] = ("genuine", "padded", "scripted_fake")
+
+# [ASSUMPTION] Fixed reference end of the synthetic 4-week work window.
+ANCHOR_END = datetime(2026, 12, 1, 18, 0, 0, tzinfo=UTC)
+WINDOW_DAYS = 28
+
+# Lognormal median durations in seconds by difficulty (spec section 14).
+MEDIAN_SECONDS: dict[int, int] = {1: 180, 2: 600, 3: 1500, 4: 3600, 5: 7200}
+SIGMA = 0.4
+
+SKILLS: tuple[str, ...] = (
+    "python",
+    "data-cleaning",
+    "sql",
+    "pandas",
+    "visualization",
+    "statistics",
+    "web-scraping",
+)
+TASK_TYPES: tuple[str, ...] = ("task_completed", "workflow_built", "problem_solved")
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _day_start(day_index: int) -> datetime:
+    """Midnight UTC of the `day_index`-th day inside the 4-week window."""
+    anchor_midnight = ANCHOR_END.replace(hour=0, minute=0, second=0, microsecond=0)
+    return anchor_midnight - timedelta(days=WINDOW_DAYS - day_index)
+
+
+def _make_event(
+    *,
+    session_id: str,
+    etype: str,
+    started: datetime,
+    ended: datetime,
+    skill_tags: list[str] | tuple[str, ...] = (),
+    difficulty: int = 1,
+    interaction: dict[str, int] | None = None,
+    artifact: dict[str, Any] | None = None,
+    outcome: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build one event before `event_id`, `seq` and `prev_hash` are chained on."""
+    return {
+        "session_id": session_id,
+        "type": etype,
+        "started_at": _iso(started),
+        "ended_at": _iso(ended),
+        "skill_tags": list(skill_tags),
+        "difficulty": difficulty,
+        "interaction": interaction,
+        "artifact": artifact,
+        "outcome": outcome,
+    }
+
+
+def _interaction(
+    rng: random.Random,
+    *,
+    actions: tuple[int, int],
+    cv_milli: tuple[int, int],
+    gap_mean_ms: tuple[int, int],
+) -> dict[str, int]:
+    return {
+        "actions": rng.randint(*actions),
+        "gap_mean_ms": rng.randint(*gap_mean_ms),
+        "gap_cv_milli": rng.randint(*cv_milli),
+    }
+
+
+def _outcome(rng: random.Random, success_rate_pct: int) -> dict[str, Any]:
+    total = rng.randint(3, 6)
+    success = rng.randint(1, 100) <= success_rate_pct
+    passed = total if success else rng.randint(0, total - 1)
+    return {"success": success, "checks_passed": passed, "checks_total": total}
+
+
+def _start_time(rng: random.Random, day_index: int) -> datetime:
+    return _day_start(day_index) + timedelta(
+        hours=rng.randint(9, 17),
+        minutes=rng.randint(0, 59),
+        seconds=rng.randint(0, 59),
+    )
+
+
+def _genuine_events(rng: random.Random) -> list[dict[str, Any]]:
+    """Genuine worker: consistent rhythm, long enough tasks, varied artifacts."""
+    n_sessions = rng.randint(8, 12)
+    days = sorted(rng.sample(range(WINDOW_DAYS), n_sessions))
+    success_rate = rng.randint(72, 94)
+    events: list[dict[str, Any]] = []
+    work_index = 0
+    for index, day in enumerate(days, start=1):
+        session_id = f"s_{index:02d}"
+        cursor = _start_time(rng, day)
+        events.append(
+            _make_event(
+                session_id=session_id, etype="session_start", started=cursor, ended=cursor
+            )
+        )
+        for _ in range(rng.randint(2, 4)):
+            work_index += 1
+            difficulty = rng.choices([1, 2, 3, 4, 5], weights=[2, 5, 7, 5, 3])[0]
+            median = MEDIAN_SECONDS[difficulty]
+            drawn = int(round(rng.lognormvariate(math.log(median), SIGMA)))
+            duration = max(DIFFICULTY_MIN_SECONDS[difficulty] + 30, drawn)
+            start = cursor + timedelta(seconds=rng.randint(2, 10))
+            end = start + timedelta(seconds=duration)
+            cursor = end
+            skill = rng.choice(SKILLS)
+            tags = [skill]
+            if rng.randint(1, 100) <= 30:
+                other = rng.choice(SKILLS)
+                if other != skill:
+                    tags.append(other)
+            kind, text = artifacts.genuine_artifact(rng, skill, work_index)
+            events.append(
+                _make_event(
+                    session_id=session_id,
+                    etype=rng.choices(TASK_TYPES, weights=[7, 2, 1])[0],
+                    started=start,
+                    ended=end,
+                    skill_tags=tags,
+                    difficulty=difficulty,
+                    interaction=_interaction(
+                        rng,
+                        actions=(20, 180),
+                        cv_milli=(500, 1200),
+                        gap_mean_ms=(2000, 8000),
+                    ),
+                    artifact=artifacts.make_artifact(kind, text),
+                    outcome=_outcome(rng, success_rate),
+                )
+            )
+        events.append(
+            _make_event(session_id=session_id, etype="session_end", started=cursor, ended=cursor)
+        )
+    return events
+
+
+def _padded_events(rng: random.Random) -> list[dict[str, Any]]:
+    """Padded profile: mostly difficulty 1, long idle stretches, copied content."""
+    n_sessions = rng.randint(10, 14)
+    days = sorted(rng.sample(range(WINDOW_DAYS), n_sessions))
+    success_rate = rng.randint(86, 96)
+    events: list[dict[str, Any]] = []
+    variant = 0
+    for index, day in enumerate(days, start=1):
+        session_id = f"s_{index:02d}"
+        session_start = _start_time(rng, day)
+        cursor = session_start
+        events.append(
+            _make_event(
+                session_id=session_id, etype="session_start", started=cursor, ended=cursor
+            )
+        )
+        d1_share_bp = rng.randint(8200, 9400)
+        n_tasks = rng.randint(4, 7)
+        for _ in range(n_tasks):
+            variant += 1
+            theme_index = (variant - 1) % len(artifacts.PADDED_THEMES)
+            difficulty = 1 if rng.randint(1, 10000) <= d1_share_bp else 2
+            if difficulty == 1:
+                duration = rng.randint(45, 240)
+            else:
+                duration = rng.randint(120, 600)
+            start = cursor + timedelta(seconds=rng.randint(2, 8))
+            end = start + timedelta(seconds=duration)
+            cursor = end
+            kind, text = artifacts.padded_artifact(theme_index, variant)
+            events.append(
+                _make_event(
+                    session_id=session_id,
+                    etype=rng.choices(TASK_TYPES, weights=[8, 1, 1])[0],
+                    started=start,
+                    ended=end,
+                    skill_tags=[artifacts.PADDED_THEME_SKILLS[theme_index]],
+                    difficulty=difficulty,
+                    interaction=_interaction(
+                        rng,
+                        actions=(20, 120),
+                        cv_milli=(450, 1100),
+                        gap_mean_ms=(2000, 7000),
+                    ),
+                    artifact=artifacts.make_artifact(kind, text),
+                    outcome=_outcome(rng, success_rate),
+                )
+            )
+        # Idle share of session time: 65-85% [TUNE], computed with integers.
+        active_seconds = max(1, int((cursor - session_start).total_seconds()))
+        idle_pct = rng.randint(65, 85)
+        idle_seconds = max(
+            1, (active_seconds * idle_pct + (99 - idle_pct)) // (100 - idle_pct)
+        )
+        if idle_seconds > 120 and rng.randint(0, 1) == 1:
+            parts = [idle_seconds // 2, idle_seconds - idle_seconds // 2]
+        else:
+            parts = [idle_seconds]
+        for part in parts:
+            start = cursor + timedelta(seconds=rng.randint(1, 5))
+            end = start + timedelta(seconds=part)
+            cursor = end
+            events.append(
+                _make_event(session_id=session_id, etype="idle", started=start, ended=end)
+            )
+        events.append(
+            _make_event(session_id=session_id, etype="session_end", started=cursor, ended=cursor)
+        )
+    return events
+
+
+def _scripted_fake_events(rng: random.Random) -> list[dict[str, Any]]:
+    """Scripted fake: machine-like rhythm, too-short tasks, burst, template artifacts."""
+    n_sessions = rng.randint(4, 6)
+    days = sorted(rng.sample(range(WINDOW_DAYS), n_sessions))
+    events: list[dict[str, Any]] = []
+    variant = 0
+    fake_skills = ("data-cleaning", "sql", "pandas")
+    for index, day in enumerate(days, start=1):
+        session_id = f"s_{index:02d}"
+        cursor = _start_time(rng, day)
+        events.append(
+            _make_event(
+                session_id=session_id, etype="session_start", started=cursor, ended=cursor
+            )
+        )
+        gap_mean_ms = rng.randint(800, 1400)
+        base_cv = rng.randint(25, 95)
+        for _ in range(rng.randint(42, 50)):
+            variant += 1
+            difficulty = 1 if rng.randint(1, 100) <= 80 else 2
+            minimum = DIFFICULTY_MIN_SECONDS[difficulty]
+            # Durations at or below the R2 minimum: 55-95% of it.
+            duration = max(5, rng.randint(minimum * 55 // 100, minimum * 95 // 100))
+            start = cursor + timedelta(seconds=1)
+            end = start + timedelta(seconds=duration)
+            cursor = end
+            kind, text = artifacts.fake_artifact(variant)
+            events.append(
+                _make_event(
+                    session_id=session_id,
+                    etype="task_completed",
+                    started=start,
+                    ended=end,
+                    skill_tags=[rng.choice(fake_skills)],
+                    difficulty=difficulty,
+                    interaction={
+                        "actions": rng.randint(20, 40),
+                        "gap_mean_ms": gap_mean_ms + rng.randint(-20, 20),
+                        "gap_cv_milli": max(10, min(100, base_cv + rng.randint(-5, 5))),
+                    },
+                    artifact=artifacts.make_artifact(kind, text),
+                    outcome=_outcome(rng, 97),
+                )
+            )
+        events.append(
+            _make_event(session_id=session_id, etype="session_end", started=cursor, ended=cursor)
+        )
+    return events
+
+
+_BUILDERS: dict[str, Callable[[random.Random], list[dict[str, Any]]]] = {
+    "genuine": _genuine_events,
+    "padded": _padded_events,
+    "scripted_fake": _scripted_fake_events,
+}
+
+
+def chain_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Attach event_id, seq and prev_hash; each event links to the previous event's hash."""
+    chained: list[dict[str, Any]] = []
+    prev_hash = GENESIS_PREV_HASH
+    for seq, raw in enumerate(events, start=1):
+        event = {
+            "event_id": f"e_{seq:06d}",
+            "seq": seq,
+            "prev_hash": prev_hash,
+            **raw,
+        }
+        chained.append(event)
+        prev_hash = b64u(sha256(canon(event)))
+    return chained
+
+
+def chain_tip_of(events: list[dict[str, Any]]) -> str:
+    """b64u(sha256(canon(last event)))."""
+    return b64u(sha256(canon(events[-1])))
+
+
+def generate_batch(
+    persona: str, seed: int, signer: MockRingsSigner
+) -> dict[str, Any]:
+    """Generate one signed synthetic batch, deterministic per (persona, seed)."""
+    if persona not in _BUILDERS:
+        raise ValueError(f"unknown persona {persona!r}; expected one of {PERSONAS}")
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+
+    rng = random.Random(f"sentinel:{persona}:{seed}")
+    chained = chain_events(_BUILDERS[persona](rng))
+    batch_id = "b_" + hashlib.sha256(f"sentinel:{persona}:{seed}".encode()).hexdigest()[:8]
+    unsigned: dict[str, Any] = {
+        "batch_id": batch_id,
+        "user_ref": f"u_demo_{persona}",
+        "events": chained,
+        "chain_tip": chain_tip_of(chained),
+        "signer_kid": signer.kid,
+    }
+    signature = signer.sign_batch(unsigned)
+    return {**unsigned, "signature": signature}
