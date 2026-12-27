@@ -4,7 +4,7 @@
 
 Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem Statement 4, sponsored by Rings (The Painsparc Company). It turns a worker's consented, signed work-session logs into a signed, privacy-preserving skill record, anchored by hash on Ethereum Sepolia, which an employer can verify in the browser in under 60 seconds.
 
-> **Status: D1 Foundations complete.** Validation rules, records, Web3, agents, evaluation and packaging are built in later phases (see [Build status](#build-status)).
+> **Status: D1 Foundations and D2 Validation complete.** Records, Web3, agents, evaluation and packaging are built in later phases (see [Build status](#build-status)).
 
 ## What the demo must make obvious
 
@@ -33,7 +33,7 @@ Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem State
 | Phase | Scope | Status |
 |---|---|---|
 | D1 | Repo, CI, lint; canonical JSON + shared vectors (Python + Node); crypto; keys; DB; generator v1 + mock Rings signer; ingest + integrity checks | **Done** |
-| D2 | Features; rules R1–R8; scoring + router; review queue + console v1 | Not started |
+| D2 | Features; rules R1–R8; scoring + router; consent; validation pipeline; review queue + console v1; API (validation path) | **Done** |
 | D3 | Record builder; selective disclosure; holder-bound presentations; verifier page; card + QR; expiry + revocation | Not started |
 | D4 | `SentinelRegistry.sol` + Hardhat tests; Sepolia deploy; `/issue` + MetaMask; anchor API with receipt check; verifier chain row | Not started |
 | D5 | Evidence agent + deterministic fallback; LLM reviewer + injection fixture; Summary Agent (EN + HI/MR) | Not started |
@@ -64,6 +64,15 @@ The generator content is deterministic per `(persona, seed)`; only the ECDSA sig
 | `padded` | 10–14 sessions, 82–94% difficulty-1 tasks, idle share 65–85%, near-duplicate artifacts from three themes |
 | `scripted_fake` | 4–6 sessions of 42–50 tasks each in about 20 minutes, gap CV 0.02–0.1, durations below the difficulty minimum, one template artifact |
 
+### Run the review console (D2)
+
+```bash
+python -m sentinel.keys init               # once; keys stay out of git
+uvicorn sentinel.app:app --reload          # http://127.0.0.1:8000 -> /review
+```
+
+`POST /api/demo/ingest/{persona}` loads one synthetic batch per call; without a `seed` it picks the lowest seed not yet stored, so repeated calls keep adding data. Then: `POST /api/consents` -> `POST /api/evidence/run` -> watch the queue at `/review`, approve or reject with a note.
+
 ### Tests and checks
 
 ```bash
@@ -84,6 +93,28 @@ CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the 
 - **`sentinel/sources/`** — `LogSource` protocol, `SyntheticSource`, `RingsSource` stub (raises `NotImplementedError` until Rings docs arrive).
 - **`sentinel/ingest.py`** — four integrity checks: batch signature, hash chain (genesis link, `prev_hash`, strict `seq`, `chain_tip`), timestamps, artifact hash/size. A batch passes only if all four pass; otherwise it is `unverifiable`, stored with `verified=False`, and no events are stored.
 
+## What D2 delivers
+
+- **`sentinel/features.py`** — features computed once per session and stored in `events.features` (durations, idle seconds/share, overlap seconds/share via a sweep line, difficulty-1 share and success rate over completed work events, skills, artifact counts). All integers: seconds and basis points. `ensure_event_features` repairs rows written before features existed; `session_summaries_for_user` lists a worker's sessions.
+- **`sentinel/rules/`** — rules R1–R8, one file per rule, registered in order. Every rule returns findings (weight in bp, severity, explanation, evidence refs) plus the integer metrics behind its decision, so the console can show the numbers. R6 compares word-5-gram shingles (Jaccard, integer bp) against the other consented artifacts and a fixed 50-item invented reference corpus.
+- **`sentinel/scoring.py`** — score = 10000 − capped deduction. Rule weights sum directly; the LLM reviewer (D5) will contribute high 1500 / medium 700 / low 0 bp, capped at 3000 bp total; the total deduction is capped at 10000 bp.
+- **`sentinel/router.py`** — maps integrity + score + findings to `verified`, `needs_review`, `flagged` or `unverifiable`, with plain-word reasons (spec 6.6, plus the documented padded-profile resolution below).
+- **`sentinel/consent.py`** — the worker records which of their verified sessions may be validated, for what purpose, for how long (1–365 days). The validation pipeline reads nothing outside `consent.session_ids`.
+- **`sentinel/validation.py`** — the deterministic pipeline: consent active -> events of consented sessions -> rules -> score -> route -> stored Validation + Findings, and a ReviewItem when a human must look. The stored result carries score breakdown, per-rule numbers, per-session timelines, cited artifact excerpts (≤500 chars) and route reasons.
+- **`sentinel/review.py`** — the queue (pending/approved/rejected, oldest first, with age, score and findings) and decisions: **Approve** makes the validation `verified`, **Reject** makes it `flagged`; both require a note and are audited.
+- **`sentinel/app.py` + `sentinel/web/`** — the D2 API surface (below) and the review console v1 at `/review` (queue tabs, case view with findings and evidence chips, per-session timeline lanes, artifact excerpts, numbers behind each rule, decision form). Vanilla JS, no build step; untrusted text is rendered with `textContent` only.
+- **API (D2 scope):** `POST /api/demo/ingest/{persona}` (201, optional `{seed}`), `GET /api/users/{id}/sessions`, `POST /api/consents`, `POST /api/evidence/run`, `GET /api/validations/{id}`, `GET /api/review/queue?state=`, `POST /api/review/{item_id}/decision`, plus `/review` and `/static`. Errors are always `{"error": {"code", "message"}}`. Record, presentation, summary, revoke and chain endpoints arrive in D3/D4.
+
+### Development-set status (seeds 0–99, 100 batches per persona)
+
+| Persona | Router status | Score | Rules triggered |
+|---|---|---|---|
+| `genuine` | 100/100 `verified` | 8500 | R8 only (1500) |
+| `padded` | 100/100 `needs_review` | 4000 | R4 (2000) + R6 (4000) |
+| `scripted_fake` | 100/100 `flagged` | 0 | R1, R2, R4, R6, R7 |
+
+Dev seeds 0–99 exist for tuning only; test seeds 1000+ stay frozen for D6. The LLM row is absent everywhere because the LLM Reviewer arrives in D5.
+
 ## [ASSUMPTION]s made so far
 
 - **Build guide missing.** `SENTINEL_BUILD_GUIDE.md` was not in the workspace; D1 follows the prototype spec only.
@@ -98,6 +129,18 @@ CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the 
 - **DB conventions:** all primary keys are TEXT except `findings.id` and `audit_log.id` (INTEGER autoincrement); timestamps are ISO-8601 UTC TEXT.
 - **`canon.py`** additionally rejects floats, non-string keys and non-ASCII keys; the Node twin mirrors these checks.
 - **CI Hardhat job** is conditional on `contracts/package.json` until D4 adds the contract.
+
+D2 additions:
+
+- **Feature definitions:** "difficulty-1 share" and "success rate" are measured over completed work events (`task_completed`, `workflow_built`, `problem_solved`); boundary and idle events carry no task difficulty. Idle share is idle-seconds over session span; overlap is seconds covered by two or more events (a sweep line counts triple overlap once).
+- **Rule boundaries (spec 6.3):** R1 flags `gap_cv_milli < 150` on events with ≥20 actions, high weight over 30% of eligible events; R2 flags durations below the per-difficulty minimum, high over 20% of completed events; R3 flags a session with overlap share over 5%; R4 flags idle share over 60% or difficulty-1 share over 70% (aggregated over all consented sessions, not per session); R5 flags exact artifact-hash duplicates; R6 flags word-5-gram Jaccard ≥8000 bp (strong) or ≥6000 bp (weak); R7 flags over 40 completed events in any 60-minute window or a continuous stretch over 18 h where a "break" is a gap of more than 6 hours (the spec does not define "break"); R8 flags a claimed skill with fewer than 3 successful events or a difficulty jump of ≥3 levels within 7 days. "Over" always means strictly greater; exact boundary values are allowed.
+- **R6 reference corpus:** the spec asks for "a 50-item corpus of common, generic work notes" but supplies none, so `sentinel/rules/reference_corpus.py` contains 50 invented artifacts. Tokenisation is `\w+` (Unicode), so Devanagari and other scripts tokenise safely.
+- **Router resolution:** spec 6.6's table and its demo script disagree for a padded profile (R4 2000 + R6 4000 = 6000 bp deduction would be "score < 5000 -> flagged", yet the demo says padded goes to human review). Resolution: a single 4000+ finding forces `needs_review` unless the *other* findings alone reach the flagged threshold (≥5000 bp without the largest finding). A padded profile (R4 + R6) therefore lands in review; a scripted fake with several independent findings is flagged. Tuned on the dev set only; D6 revisits.
+- **Review semantics:** a rejection sets the validation to `flagged` (an approval to `verified`); the router's original status is preserved as `routed_status` in the stored result, so D3's issuer can simply require `status == "verified"`. The demo reviewer is one hard-coded account (`demo-reviewer`) with no authentication, per spec 6.7.
+- **Review console scope:** it shows only excerpts of artifacts cited by findings (first 500 characters, marked when truncated), never full artifacts.
+- **LLM weights are implemented but unused** (D5): the console shows an explicit "Not run" notice until then.
+- **Consent details:** duplicate `session_ids` are deduplicated in caller order; expiry is inclusive (`expires_at` itself is already expired); sessions of unverifiable batches cannot be consented to.
+- **Generator ids are namespaced** (`b_`, `s_`, `e_` prefixed with a per-`batch_token` derived from `sha256("sentinel:{persona}:{seed}")[:8]`), so multiple seeds of the same persona can share one database without primary-key collisions; artifact pools were widened so genuine batches stay below R6's weak threshold.
 
 ## Privacy and data notes
 
@@ -115,4 +158,4 @@ The full limitations list lives in spec section 16 and will be repeated here in 
 
 ## Repository layout
 
-Matches spec section 12 with the `sentinel/` package name. D1 adds `sentinel/schemas.py` and `sentinel/constants.py` for boundary models and shared protocol constants; `sentinel/web/`, `sentinel/eval/`, `contracts/`, `docs/` and later modules arrive in their phases.
+Matches spec section 12 with the `sentinel/` package name. D1 adds `sentinel/schemas.py` and `sentinel/constants.py` for boundary models and shared protocol constants. D2 adds `sentinel/features.py`, `sentinel/consent.py`, `sentinel/validation.py`, `sentinel/review.py`, `sentinel/scoring.py`, `sentinel/router.py`, `sentinel/rules/` and `sentinel/web/` (the review console). `sentinel/eval/`, `contracts/`, `docs/` and later modules arrive in their phases.
