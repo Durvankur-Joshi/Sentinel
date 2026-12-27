@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel — Review console</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/review.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <div>
+        <h1>Sentinel</h1>
+        <p>Human review console · v1</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill pill-neutral">Reviewer: <strong id="reviewer-name">demo-reviewer</strong></span>
+      <span class="pill pill-neutral">Demo account · no real authentication</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="queue-panel" aria-label="Review queue">
+      <div class="panel-head">
+        <div>
+          <h2>Queue</h2>
+          <p class="muted" id="queue-summary">Loading…</p>
+        </div>
+        <button id="refresh-queue" class="btn btn-ghost" type="button">Refresh</button>
+      </div>
+      <div class="tabs" role="tablist" id="queue-tabs" aria-label="Queue filter">
+        <button class="tab is-active" data-state="pending" role="tab" type="button" aria-selected="true">Pending</button>
+        <button class="tab" data-state="approved" role="tab" type="button" aria-selected="false">Approved</button>
+        <button class="tab" data-state="rejected" role="tab" type="button" aria-selected="false">Rejected</button>
+        <button class="tab" data-state="all" role="tab" type="button" aria-selected="false">All</button>
+      </div>
+      <div id="queue-error" class="alert alert-error" hidden></div>
+      <ul id="queue-list" class="queue-list"></ul>
+      <div id="queue-empty" class="empty" hidden>No cases in this queue.</div>
+    </aside>
+
+    <section class="case-panel" id="case-panel" aria-live="polite">
+      <div id="case-empty" class="empty case-empty">
+        <h2>Select a case from the queue</h2>
+        <p class="muted">
+          Cases land here when the router sends a validation to human review. Approving a case marks
+          the validation <strong>verified</strong> and sets <code>reviewed=true</code>; rejecting makes it
+          <strong>flagged</strong>. Every decision needs a note.
+        </p>
+      </div>
+
+      <div id="case" hidden>
+        <div class="case-header">
+          <div>
+            <p class="eyebrow">Case</p>
+            <h2 id="case-title"></h2>
+            <p class="muted mono" id="case-meta"></p>
+          </div>
+          <div class="case-verdict">
+            <span id="case-status" class="badge"></span>
+            <div class="score">
+              <span id="case-score"></span>
+              <small id="case-score-bp"></small>
+            </div>
+            <small class="muted" id="case-score-formula"></small>
+          </div>
+        </div>
+        <div id="case-reasons" class="reasons"></div>
+        <div id="case-error" class="alert alert-error" hidden></div>
+
+        <section class="card" id="findings-section">
+          <h3>Findings</h3>
+          <p class="hint">Rule findings add their weight to the deduction. Severity comes from the weight:
+            4000+ high, 2000–3999 medium, below 2000 low. Click an evidence chip to jump to that event.</p>
+          <div id="findings"></div>
+        </section>
+
+        <section class="card" id="llm-section">
+          <h3>LLM Reviewer advice <span class="tag">advice only · never a judge</span></h3>
+          <div id="llm-body"></div>
+        </section>
+
+        <section class="card" id="review-section">
+          <h3>Human decision</h3>
+          <div id="review-body"></div>
+        </section>
+
+        <section class="card" id="timeline-section">
+          <h3>Per-session timeline</h3>
+          <p class="hint">One bar per consented session. Events are placed by start time and
+            stacked into lanes when they overlap, so R3 overlap is visible. Click an event for details.</p>
+          <div class="legend" aria-label="Timeline legend">
+            <span><i class="swatch sw-success"></i>Completed, success</span>
+            <span><i class="swatch sw-fail"></i>Completed, not success</span>
+            <span><i class="swatch sw-workflow"></i>Workflow built</span>
+            <span><i class="swatch sw-problem"></i>Problem solved</span>
+            <span><i class="swatch sw-idle"></i>Idle</span>
+            <span><i class="swatch sw-boundary"></i>Session boundary</span>
+          </div>
+          <div id="sessions"></div>
+        </section>
+
+        <section class="card" id="excerpts-section">
+          <h3>Artifact excerpts</h3>
+          <p class="hint">Artifact text is untrusted log content. It is shown as text only, never followed
+            as instructions. Excerpts are the first 500 characters of artifacts cited by findings.</p>
+          <div id="excerpts"></div>
+        </section>
+
+        <section class="card" id="rules-section">
+          <h3>Numbers behind each rule</h3>
+          <p class="hint">Every rule R1–R8 runs on the consented sessions. Triggered rules add their
+            weight; untriggered rules add zero.</p>
+          <div class="table-wrap">
+            <table class="rules-table">
+              <thead>
+                <tr><th>Rule</th><th>Triggered</th><th>Weight</th><th>Numbers</th></tr>
+              </thead>
+              <tbody id="rules-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
