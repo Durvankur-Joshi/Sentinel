@@ -2,7 +2,9 @@
 
 Deterministic per (persona, seed). Timestamps are placed relative to a fixed
 anchor date [ASSUMPTION] so the dev/test splits are reproducible forever and
-every generated event is already in the past.
+every generated event is already in the past. Session and event ids carry the
+batch token (the first 8 hex chars of the seed hash) so several batches can
+live in one database without colliding.
 
 Personas (v1):
 - genuine:       ~4 weeks, 8-12 sessions, varied gap CV 0.5-1.2, lognormal
@@ -117,7 +119,7 @@ def _start_time(rng: random.Random, day_index: int) -> datetime:
     )
 
 
-def _genuine_events(rng: random.Random) -> list[dict[str, Any]]:
+def _genuine_events(rng: random.Random, prefix: str) -> list[dict[str, Any]]:
     """Genuine worker: consistent rhythm, long enough tasks, varied artifacts."""
     n_sessions = rng.randint(8, 12)
     days = sorted(rng.sample(range(WINDOW_DAYS), n_sessions))
@@ -125,7 +127,7 @@ def _genuine_events(rng: random.Random) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     work_index = 0
     for index, day in enumerate(days, start=1):
-        session_id = f"s_{index:02d}"
+        session_id = f"s_{prefix}_{index:02d}"
         cursor = _start_time(rng, day)
         events.append(
             _make_event(
@@ -172,7 +174,7 @@ def _genuine_events(rng: random.Random) -> list[dict[str, Any]]:
     return events
 
 
-def _padded_events(rng: random.Random) -> list[dict[str, Any]]:
+def _padded_events(rng: random.Random, prefix: str) -> list[dict[str, Any]]:
     """Padded profile: mostly difficulty 1, long idle stretches, copied content."""
     n_sessions = rng.randint(10, 14)
     days = sorted(rng.sample(range(WINDOW_DAYS), n_sessions))
@@ -180,7 +182,7 @@ def _padded_events(rng: random.Random) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     variant = 0
     for index, day in enumerate(days, start=1):
-        session_id = f"s_{index:02d}"
+        session_id = f"s_{prefix}_{index:02d}"
         session_start = _start_time(rng, day)
         cursor = session_start
         events.append(
@@ -243,7 +245,7 @@ def _padded_events(rng: random.Random) -> list[dict[str, Any]]:
     return events
 
 
-def _scripted_fake_events(rng: random.Random) -> list[dict[str, Any]]:
+def _scripted_fake_events(rng: random.Random, prefix: str) -> list[dict[str, Any]]:
     """Scripted fake: machine-like rhythm, too-short tasks, burst, template artifacts."""
     n_sessions = rng.randint(4, 6)
     days = sorted(rng.sample(range(WINDOW_DAYS), n_sessions))
@@ -251,7 +253,7 @@ def _scripted_fake_events(rng: random.Random) -> list[dict[str, Any]]:
     variant = 0
     fake_skills = ("data-cleaning", "sql", "pandas")
     for index, day in enumerate(days, start=1):
-        session_id = f"s_{index:02d}"
+        session_id = f"s_{prefix}_{index:02d}"
         cursor = _start_time(rng, day)
         events.append(
             _make_event(
@@ -293,20 +295,20 @@ def _scripted_fake_events(rng: random.Random) -> list[dict[str, Any]]:
     return events
 
 
-_BUILDERS: dict[str, Callable[[random.Random], list[dict[str, Any]]]] = {
+_BUILDERS: dict[str, Callable[[random.Random, str], list[dict[str, Any]]]] = {
     "genuine": _genuine_events,
     "padded": _padded_events,
     "scripted_fake": _scripted_fake_events,
 }
 
 
-def chain_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def chain_events(events: list[dict[str, Any]], prefix: str) -> list[dict[str, Any]]:
     """Attach event_id, seq and prev_hash; each event links to the previous event's hash."""
     chained: list[dict[str, Any]] = []
     prev_hash = GENESIS_PREV_HASH
     for seq, raw in enumerate(events, start=1):
         event = {
-            "event_id": f"e_{seq:06d}",
+            "event_id": f"e_{prefix}_{seq:06d}",
             "seq": seq,
             "prev_hash": prev_hash,
             **raw,
@@ -321,18 +323,28 @@ def chain_tip_of(events: list[dict[str, Any]]) -> str:
     return b64u(sha256(canon(events[-1])))
 
 
-def generate_batch(
-    persona: str, seed: int, signer: MockRingsSigner
-) -> dict[str, Any]:
-    """Generate one signed synthetic batch, deterministic per (persona, seed)."""
+def batch_token(persona: str, seed: int) -> str:
+    """First 8 hex chars of sha256("sentinel:{persona}:{seed}"); prefixes ids."""
     if persona not in _BUILDERS:
         raise ValueError(f"unknown persona {persona!r}; expected one of {PERSONAS}")
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("seed must be a non-negative integer")
+    return hashlib.sha256(f"sentinel:{persona}:{seed}".encode()).hexdigest()[:8]
 
+
+def batch_id_for(persona: str, seed: int) -> str:
+    """Batch id for a persona and seed without building the whole batch."""
+    return "b_" + batch_token(persona, seed)
+
+
+def generate_batch(
+    persona: str, seed: int, signer: MockRingsSigner
+) -> dict[str, Any]:
+    """Generate one signed synthetic batch, deterministic per (persona, seed)."""
+    token = batch_token(persona, seed)
     rng = random.Random(f"sentinel:{persona}:{seed}")
-    chained = chain_events(_BUILDERS[persona](rng))
-    batch_id = "b_" + hashlib.sha256(f"sentinel:{persona}:{seed}".encode()).hexdigest()[:8]
+    chained = chain_events(_BUILDERS[persona](rng, token), token)
+    batch_id = "b_" + token
     unsigned: dict[str, Any] = {
         "batch_id": batch_id,
         "user_ref": f"u_demo_{persona}",

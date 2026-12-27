@@ -24,6 +24,7 @@ from sentinel.canon import CanonError, canon
 from sentinel.constants import GENESIS_PREV_HASH
 from sentinel.crypto import b64u, sha256, sha256_hex, verify_es256
 from sentinel.db import utc_now_iso, write_audit
+from sentinel.features import compute_batch_features
 from sentinel.models import Event, User
 from sentinel.models import LogBatch as LogBatchRow
 from sentinel.schemas import CheckResult, IngestResult, IntegrityStatus, LogBatch
@@ -302,6 +303,9 @@ def ingest_batch(
         stored = True
         event_count = len(batch.events)
         if verified:
+            # Features are computed once here, per session, and stored with every event
+            # (spec 6.3); the rule engine reads them instead of recomputing.
+            feature_map = compute_batch_features(batch)
             for event in batch.events:
                 session.add(
                     Event(
@@ -312,7 +316,7 @@ def ingest_batch(
                         type=event.type,
                         started_at=event.started_at,
                         ended_at=event.ended_at,
-                        features=None,
+                        features=feature_map[event.event_id].model_dump(mode="json"),
                         artifact_sha=event.artifact.sha256 if event.artifact else None,
                         artifact_text=event.artifact.text if event.artifact else None,
                     )

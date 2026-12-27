@@ -38,7 +38,11 @@ def create_db_engine(db: str | Path) -> Engine:
     text = str(db)
     if not text.startswith("sqlite") and text != ":memory:":
         Path(text).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(sqlite_url(db), future=True)
+    # check_same_thread=False lets FastAPI run a sync dependency and its endpoint
+    # (possibly in different threadpool threads) on one SQLite connection.
+    engine = create_engine(
+        sqlite_url(db), future=True, connect_args={"check_same_thread": False}
+    )
 
     @event.listens_for(engine, "connect")
     def _enable_foreign_keys(dbapi_connection: Any, _connection_record: Any) -> None:
