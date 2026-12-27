@@ -1,0 +1,252 @@
+{
+  "description": "Shared canonical JSON vectors for Python (sentinel.canon) and browser/Node JS. Inputs contain integers and strings only (no floats). expected_hex is the hex of the canonical UTF-8 bytes.",
+  "vectors": [
+    {
+      "name": "simple_object",
+      "input": {
+        "b": 1,
+        "a": "x"
+      },
+      "expected_hex": "7b2261223a2278222c2262223a317d"
+    },
+    {
+      "name": "nested_objects",
+      "input": {
+        "user": {
+          "name": "Asha",
+          "meta": {
+            "active": true,
+            "level": 3,
+            "tags": [
+              "python",
+              "sql"
+            ]
+          }
+        },
+        "count": 2
+      },
+      "expected_hex": "7b22636f756e74223a322c2275736572223a7b226d657461223a7b22616374697665223a747275652c226c6576656c223a332c2274616773223a5b22707974686f6e222c2273716c225d7d2c226e616d65223a2241736861227d7d"
+    },
+    {
+      "name": "hindi_text",
+      "input": {
+        "greeting": "नमस्ते दुनिया",
+        "skills": [
+          "डेटा सफाई",
+          "पायथन"
+        ],
+        "summary": "इस रिकॉर्ड में सत्यापित कार्य सत्र शामिल हैं।"
+      },
+      "expected_hex": "7b226772656574696e67223a22e0a4a8e0a4aee0a4b8e0a58de0a4a4e0a58720e0a4a6e0a581e0a4a8e0a4bfe0a4afe0a4be222c22736b696c6c73223a5b22e0a4a1e0a587e0a49fe0a4be20e0a4b8e0a4abe0a4bee0a488222c22e0a4aae0a4bee0a4afe0a4a5e0a4a8225d2c2273756d6d617279223a22e0a487e0a4b820e0a4b0e0a4bfe0a495e0a589e0a4b0e0a58de0a4a120e0a4aee0a587e0a48220e0a4b8e0a4a4e0a58de0a4afe0a4bee0a4aae0a4bfe0a4a420e0a495e0a4bee0a4b0e0a58de0a4af20e0a4b8e0a4a4e0a58de0a4b020e0a4b6e0a4bee0a4aee0a4bfe0a4b220e0a4b9e0a588e0a482e0a5a4227d"
+    },
+    {
+      "name": "mixed_scripts",
+      "input": {
+        "name": "आरव",
+        "college": "Synthetic Institute of Technology, पुणे",
+        "emoji": "✅",
+        "quote": "he said \"नमस्ते\"\nand left"
+      },
+      "expected_hex": "7b22636f6c6c656765223a2253796e74686574696320496e73746974757465206f6620546563686e6f6c6f67792c20e0a4aae0a581e0a4a3e0a587222c22656d6f6a69223a22e29c85222c226e616d65223a22e0a486e0a4b0e0a4b5222c2271756f7465223a2268652073616964205c22e0a4a8e0a4aee0a4b8e0a58de0a4a4e0a5875c225c6e616e64206c656674227d"
+    },
+    {
+      "name": "arrays_nested",
+      "input": {
+        "matrix": [
+          [
+            1,
+            2,
+            3
+          ],
+          [],
+          [
+            4,
+            [
+              5,
+              [
+                6
+              ]
+            ]
+          ]
+        ],
+        "flags": [
+          true,
+          false,
+          null
+        ]
+      },
+      "expected_hex": "7b22666c616773223a5b747275652c66616c73652c6e756c6c5d2c226d6174726978223a5b5b312c322c335d2c5b5d2c5b342c5b352c5b365d5d5d5d7d"
+    },
+    {
+      "name": "key_order_ascii",
+      "input": {
+        "z": 1,
+        "a": 2,
+        "m": 3,
+        "A": 4,
+        "aa": 5,
+        "a_": 6,
+        "Z": 7
+      },
+      "expected_hex": "7b2241223a342c225a223a372c2261223a322c22615f223a362c226161223a352c226d223a332c227a223a317d"
+    },
+    {
+      "name": "control_and_escapes",
+      "input": {
+        "text": "line1\nline2\ttab\\backslash\"quote\"\u0000\u001f\b\f\r",
+        "slash": "a/b"
+      },
+      "expected_hex": "7b22736c617368223a22612f62222c2274657874223a226c696e65315c6e6c696e65325c747461625c5c6261636b736c6173685c2271756f74655c225c75303030305c75303031665c625c665c72227d"
+    },
+    {
+      "name": "integers_safe_range",
+      "input": {
+        "neg": -42,
+        "zero": 0,
+        "big": 9007199254740991,
+        "one": 1
+      },
+      "expected_hex": "7b22626967223a393030373139393235343734303939312c226e6567223a2d34322c226f6e65223a312c227a65726f223a307d"
+    },
+    {
+      "name": "empty_containers",
+      "input": {
+        "o": {},
+        "a": [],
+        "s": ""
+      },
+      "expected_hex": "7b2261223a5b5d2c226f223a7b7d2c2273223a22227d"
+    },
+    {
+      "name": "boolean_null_root",
+      "input": [
+        null,
+        true,
+        false
+      ],
+      "expected_hex": "5b6e756c6c2c747275652c66616c73655d"
+    },
+    {
+      "name": "whitespace_strings",
+      "input": {
+        "leading": "  x  ",
+        "unicode_space": "a b",
+        "ideographic": "a　b"
+      },
+      "expected_hex": "7b226964656f67726170686963223a2261e3808062222c226c656164696e67223a222020782020222c22756e69636f64655f7370616365223a2261c2a062227d"
+    },
+    {
+      "name": "emoji_surrogate_pair",
+      "input": {
+        "badge": "🎓",
+        "label": "verified"
+      },
+      "expected_hex": "7b226261646765223a22f09f8e93222c226c6162656c223a227665726966696564227d"
+    },
+    {
+      "name": "unicode_normalisation_untouched",
+      "input": {
+        "nfc": "é",
+        "nfd": "é"
+      },
+      "expected_hex": "7b226e6663223a22c3a9222c226e6664223a2265cc81227d"
+    },
+    {
+      "name": "signing_payload_like",
+      "input": {
+        "record_id": "r_7f3a91c2",
+        "schema": "sentinel/1",
+        "issuer": "sentinel-demo",
+        "kid": "Q2hhaW5fSWRfMTIzNA",
+        "issued_at": "2026-12-01T18:00:00Z",
+        "expires_at": "2027-12-01T18:00:00Z",
+        "validation": {
+          "status": "verified",
+          "rules_version": "2026.12-a",
+          "reviewed": false
+        },
+        "evidence_commitment": [
+          {
+            "batch_id": "b_9f3a",
+            "chain_tip": "abc_def-123"
+          }
+        ],
+        "cnf": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "x-coord",
+          "y": "y-coord"
+        },
+        "_sd": [
+          "digest_c",
+          "digest_a",
+          "digest_b"
+        ]
+      },
+      "expected_hex": "7b225f7364223a5b226469676573745f63222c226469676573745f61222c226469676573745f62225d2c22636e66223a7b22637276223a22502d323536222c226b7479223a224543222c2278223a22782d636f6f7264222c2279223a22792d636f6f7264227d2c2265766964656e63655f636f6d6d69746d656e74223a5b7b2262617463685f6964223a22625f39663361222c22636861696e5f746970223a226162635f6465662d313233227d5d2c22657870697265735f6174223a22323032372d31322d30315431383a30303a30305a222c226973737565645f6174223a22323032362d31322d30315431383a30303a30305a222c22697373756572223a2273656e74696e656c2d64656d6f222c226b6964223a225132686861573566535752664d54497a4e41222c227265636f72645f6964223a22725f3766336139316332222c22736368656d61223a2273656e74696e656c2f31222c2276616c69646174696f6e223a7b227265766965776564223a66616c73652c2272756c65735f76657273696f6e223a22323032362e31322d61222c22737461747573223a227665726966696564227d7d"
+    },
+    {
+      "name": "deep_nesting",
+      "input": {
+        "k7": [
+          {
+            "k6": [
+              {
+                "k5": [
+                  {
+                    "k4": [
+                      {
+                        "k3": [
+                          {
+                            "k2": [
+                              {
+                                "k1": [
+                                  {
+                                    "k0": [
+                                      {
+                                        "leaf": "अंत",
+                                        "n": 7
+                                      },
+                                      0
+                                    ]
+                                  },
+                                  1
+                                ]
+                              },
+                              2
+                            ]
+                          },
+                          3
+                        ]
+                      },
+                      4
+                    ]
+                  },
+                  5
+                ]
+              },
+              6
+            ]
+          },
+          7
+        ]
+      },
+      "expected_hex": "7b226b37223a5b7b226b36223a5b7b226b35223a5b7b226b34223a5b7b226b33223a5b7b226b32223a5b7b226b31223a5b7b226b30223a5b7b226c656166223a22e0a485e0a482e0a4a4222c226e223a377d2c305d7d2c315d7d2c325d7d2c335d7d2c345d7d2c355d7d2c365d7d2c375d7d"
+    },
+    {
+      "name": "array_of_objects",
+      "input": [
+        {
+          "id": "e_000002",
+          "ok": true
+        },
+        {
+          "id": "e_000001",
+          "ok": false,
+          "note": "नोट"
+        }
+      ],
+      "expected_hex": "5b7b226964223a22655f303030303032222c226f6b223a747275657d2c7b226964223a22655f303030303031222c226e6f7465223a22e0a4a8e0a58be0a49f222c226f6b223a66616c73657d5d"
+    }
+  ]
+}
