@@ -4,7 +4,7 @@
 
 Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem Statement 4, sponsored by Rings (The Painsparc Company). It turns a worker's consented, signed work-session logs into a signed, privacy-preserving skill record, anchored by hash on Ethereum Sepolia, which an employer can verify in the browser in under 60 seconds.
 
-> **Status: D1 Foundations, D2 Validation and D3 Records complete.** Web3, agents, evaluation and packaging are built in later phases (see [Build status](#build-status)).
+> **Status: D1 Foundations, D2 Validation, D3 Records and D4 Web3 complete.** Agents, evaluation and packaging are built in later phases (see [Build status](#build-status)). The Sepolia deployment step needs operator credentials (throwaway wallet + RPC URL) in `.env`; contract, flow and verifier are tested against mocked receipts/RPC.
 
 ## What the demo must make obvious
 
@@ -26,7 +26,7 @@ Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem State
 - **Never commit `.env`, `keys/` or any key material.** Both are git-ignored; keys are written with mode 600.
 - **Agents propose, code decides.** Not exercised yet (D5), but the boundaries exist: the mock signer signs log batches; validation will sign records only for accepted results.
 - **No floats** in anything hashed or signed. Canonical JSON rejects floats, Python and JS.
-- **Only a 32-byte record hash goes on-chain** (D4). Never names, colleges, disclosures, salts, logs or summaries.
+- **Only a 32-byte record hash goes on-chain** (Sepolia). Never names, colleges, disclosures, salts, logs or summaries. Sepolia is a testnet demo of the mechanism, not production-grade trust.
 
 ## Build status
 
@@ -35,7 +35,7 @@ Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem State
 | D1 | Repo, CI, lint; canonical JSON + shared vectors (Python + Node); crypto; keys; DB; generator v1 + mock Rings signer; ingest + integrity checks | **Done** |
 | D2 | Features; rules R1–R8; scoring + router; consent; validation pipeline; review queue + console v1; API (validation path) | **Done** |
 | D3 | Record builder; selective disclosure; holder-bound presentations; verifier page; card + QR; expiry + revocation | **Done** |
-| D4 | `SentinelRegistry.sol` + Hardhat tests; Sepolia deploy; `/issue` + MetaMask; anchor API with receipt check; verifier chain row | Not started |
+| D4 | `SentinelRegistry.sol` + Hardhat tests; Sepolia deploy; `/issue` + MetaMask; anchor API with receipt check; verifier chain row | **Done** (deploy needs operator `.env`) |
 | D5 | Evidence agent + deterministic fallback; LLM reviewer + injection fixture; Summary Agent (EN + HI/MR) | Not started |
 | D6 | Hard-case personas; tune on dev; one frozen run on test; baselines + ablations; timed verification trials | Not started |
 | D7 | README, demo rehearsal, video, submission | Not started |
@@ -47,6 +47,7 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env                      # fill values; never commit .env
 python -m sentinel.keys init              # keys/issuer_p256.pem + keys/rings_sim_p256.pem + keys/holder_p256.pem, mode 600
+(cd contracts && npm install && npx hardhat test)   # SentinelRegistry unit tests (offline Hardhat network)
 ```
 
 ### Generate and ingest synthetic logs
@@ -64,7 +65,7 @@ The generator content is deterministic per `(persona, seed)`; only the ECDSA sig
 | `padded` | 10–14 sessions, 82–94% difficulty-1 tasks, idle share 65–85%, near-duplicate artifacts from three themes |
 | `scripted_fake` | 4–6 sessions of 42–50 tasks each in about 20 minutes, gap CV 0.02–0.1, durations below the difficulty minimum, one template artifact |
 
-### Run the review console and worker wallet (D2 + D3)
+### Run the review console, worker wallet and operator page (D2–D4)
 
 ```bash
 python -m sentinel.keys init               # once; keys stay out of git
@@ -73,21 +74,38 @@ uvicorn sentinel.app:app --reload          # http://127.0.0.1:8000 -> /review
 
 `POST /api/demo/ingest/{persona}` loads one synthetic batch per call; without a `seed` it picks the lowest seed not yet stored, so repeated calls keep adding data. Then: `POST /api/consents` -> `POST /api/evidence/run` -> watch the queue at `/review`, approve or reject with a note.
 
-D3 adds the worker and employer pages:
+D3–D4 add worker, operator and employer pages:
 
-- **`/app` (worker wallet):** load a persona's logs, tick the sessions to consent to, run the validation, issue the signed record (only when `verified`), revoke it, pick fields to reveal, set audience + link lifetime, and get a share card with a server-side QR SVG. The optional **Download PNG** uses `html-to-image@1.11.11` from jsDelivr; everything else works without it.
-- **`/v/{presentation_id}` (employer verifier):** fetches the presentation, `/.well-known/issuer.json` and `/api/revocations`, then re-runs every check in the browser with WebCrypto. It shows three blocks: verdict banner, what was shared (revealed fields, audience, expiry, hidden-field count, check list), and what this proves / does not prove. The on-chain row is a clearly marked placeholder until D4. WebCrypto requires `http://localhost` or HTTPS.
+- **`/app` (worker wallet):** load a persona's logs, tick the sessions to consent to, run the validation, issue the signed record (only when `verified`), revoke it, pick fields to reveal, set audience + link lifetime, and get a share card with a server-side QR SVG. After issuing, a link opens `/issue?record=r_…` for anchoring. The optional **Download PNG** uses `html-to-image@1.11.11` from jsDelivr; everything else works without it.
+- **`/issue` (operator, MetaMask):** shows the chain config, lets the operator load a record, connects MetaMask, checks the network, shows account + balance, then calls `SentinelRegistry.anchor(recordHash)` or `revoke(recordHash)` and posts the tx hash to the backend for receipt verification. Without MetaMask it shows a clear message; pre-anchored records keep working without a wallet.
+- **`/v/{presentation_id}` (employer verifier):** fetches the presentation, `/.well-known/issuer.json`, `/api/revocations`, `/api/config/chain` and the public record metadata, then re-runs signature, disclosure, binding and Sepolia registry checks in the browser (WebCrypto + read-only ethers). It shows three blocks: verdict banner, what was shared (revealed fields, audience, expiry, hidden-field count, check list), and what this proves / does not prove, plus the on-chain row with contract address, issuer address, block time and explorer tx link when anchored. RPC failure shows amber "Anchor check unavailable", never green. WebCrypto requires `http://localhost` or HTTPS.
 - A stranger can verify with no wallet and no account. For a quick run: open `/app`, pick `genuine`, go through steps 1–5, then open the presentation link in a private window. Edit a copy of the presentation JSON (or revoke the record from `/app`) to see verification fail.
+
+### Deploy the registry to Sepolia (D4)
+
+```bash
+cp .env.example .env                          # never commit .env
+# Fill SEPOLIA_RPC_URL and DEPLOYER_PRIVATE_KEY with a THROWAWAY testnet wallet
+# (never a wallet holding real funds). Get test ETH from a Sepolia faucet.
+(cd contracts && npm install && npx hardhat test)
+(cd contracts && npx hardhat run scripts/deploy.ts --network sepolia)
+# Put the printed address in .env as REGISTRY_ADDRESS and/or in
+# sentinel/web/config.json as "registry" (set "rpcUrl" there or via SEPOLIA_RPC_URL).
+```
+
+For the demo, the deployer wallet is owner and an allowed issuer. Use MetaMask with that throwaway account on Sepolia. The deploy script refuses any chain other than Sepolia (`11155111`). Verification on Sepolia Etherscan is optional. The operator page needs the `ethers@6.15.0` CDN script and MetaMask; the verifier only needs the read-only RPC.
 
 ### Tests and checks
 
 ```bash
 ruff check .
 pytest -q
-node tests/js/verify_crosscheck.mjs       # canon.js vectors + Python<->Node ES256 + presentation vector
+PYTHON=.venv/bin/python node tests/js/verify_crosscheck.mjs   # canon.js vectors + Python<->Node ES256 + presentation vector
+node tests/js/chain_crosscheck.mjs        # verifier chain row states (mocked RPC: anchored/not anchored/revoked/down)
+(cd contracts && npx hardhat test)        # SentinelRegistry contract tests
 ```
 
-CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the Node cross-check and Hardhat tests. [ASSUMPTION] The Hardhat job skips itself until `contracts/package.json` exists (D4).
+CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the Node cross-checks and Hardhat tests.
 
 ## What D1 delivers
 
@@ -109,7 +127,7 @@ CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the 
 - **`sentinel/validation.py`** — the deterministic pipeline: consent active -> events of consented sessions -> rules -> score -> route -> stored Validation + Findings, and a ReviewItem when a human must look. The stored result carries score breakdown, per-rule numbers, per-session timelines, cited artifact excerpts (≤500 chars) and route reasons.
 - **`sentinel/review.py`** — the queue (pending/approved/rejected, oldest first, with age, score and findings) and decisions: **Approve** makes the validation `verified`, **Reject** makes it `flagged`; both require a note and are audited.
 - **`sentinel/app.py` + `sentinel/web/`** — the D2 API surface (below) and the review console v1 at `/review` (queue tabs, case view with findings and evidence chips, per-session timeline lanes, artifact excerpts, numbers behind each rule, decision form). Vanilla JS, no build step; untrusted text is rendered with `textContent` only.
-- **API (D2 scope):** `POST /api/demo/ingest/{persona}` (201, optional `{seed}`), `GET /api/users/{id}/sessions`, `POST /api/consents`, `POST /api/evidence/run`, `GET /api/validations/{id}`, `GET /api/review/queue?state=`, `POST /api/review/{item_id}/decision`, plus `/review` and `/static`. Errors are always `{"error": {"code", "message"}}`. Record, presentation and revoke endpoints arrived in D3; summary and chain endpoints arrive in D4/D5.
+- **API (D2 scope):** `POST /api/demo/ingest/{persona}` (201, optional `{seed}`), `GET /api/users/{id}/sessions`, `POST /api/consents`, `POST /api/evidence/run`, `GET /api/validations/{id}`, `GET /api/review/queue?state=`, `POST /api/review/{item_id}/decision`, plus `/review` and `/static`. Errors are always `{"error": {"code", "message"}}`. Record, presentation and revoke endpoints arrived in D3; chain/anchor endpoints arrived in D4; summary arrives in D5.
 
 ## What D3 delivers
 
@@ -120,6 +138,17 @@ CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the 
 - **`sentinel/web/`** — `canon.js` (browser canonical-JSON twin), `app.html` + `app.js` + `card.js` (worker wallet and share card), `verify.html` + `verify.js` (browser verifier using WebCrypto; DOM-safe textContent rendering), plus D3 styles in `style.css`.
 - **API (D3 scope):** `POST /api/records` (201; 409 `not_verified`, 404 `validation_not_found`), `GET /api/records/{id}` (no salts), `POST /api/records/{id}/revoke`, `GET /api/revocations`, `POST /api/presentations` (201), `GET /api/presentations/{id}` (spec 8.3 body), `GET /api/presentations/{id}/qr` (SVG, `image/svg+xml`), `GET /.well-known/issuer.json`, `/app`, `/v/{presentation_id}`. Missing issuer or holder key returns 503 `keys_unavailable` with the `keys init` hint.
 - **Tests and vectors:** `tests/test_issuer.py`, `tests/test_presenter.py`, `tests/test_verifier.py`, `tests/test_api_d3.py`, and `tests/vectors/presentation_vector.json` (fixed test-only P-256 keys) verified end-to-end by `tests/js/verify_crosscheck.mjs` using the real browser `canon.js`, including tampered payload/signature/disclosure/audience/window cases.
+
+## What D4 delivers
+
+- **`contracts/SentinelRegistry.sol`** — the spec 9.2 contract (`pragma ^0.8.24`): `owner`, `isIssuer` allowlist, `anchors[bytes32] = {issuer, timestamp, revoked}`, `setIssuer`, `anchor`, `revoke`, `status`, and the `Anchored` / `Revoked` / `IssuerSet` events. Only the 32-byte record hash is stored. The deployer is owner and an allowed issuer; only the owner manages issuers and only the original issuer can revoke.
+- **Hardhat project (`contracts/`)** — `hardhat.config.ts` (Solidity 0.8.24, source `SentinelRegistry.sol` directly in `contracts/` per spec layout, Sepolia network from `../.env`), `scripts/deploy.ts` (refuses non-Sepolia chains), and `test/SentinelRegistry.test.ts` (9 tests: owner adds/removes issuers, non-issuer cannot anchor, double-anchor reverts, only original issuer can revoke, unknown record reverts, status tuple, per-issuer separation, `IssuerSet` and `Anchored` events).
+- **`sentinel/anchor.py`** — chain config loader (`sentinel/web/config.json`, overridden by non-empty env values), a minimal injectable JSON-RPC client (`eth_chainId`, `eth_getTransactionReceipt`), and `anchor_record()`. The backend never trusts the client's anchor claim: it checks the RPC chain id, transaction status, block number, `to` == configured registry, the `Anchored` event topic0, the exact 32-byte record hash topic, and parses the issuer address and timestamp from the event before storing `anchor_tx`, `anchor_chain_id`, `anchor_block`, `anchored_at` and an audit row `record.anchored`.
+- **API (D4 scope):** `POST /api/records/{id}/anchor` (`{tx_hash, block, chain_id}`, returns record metadata) and `GET /api/config/chain` (`{chainId, rpcUrl, registry, explorer}`). A malformed/random tx hash or mismatched event is 400; missing receipt/duplicate anchor/revoked record is 409; missing registry/RPC config or unreachable RPC is 503; RPC chain mismatch/error is 502.
+- **`sentinel/web/chain.js`** — shared browser chain helper: `readAnchor` (read-only `status(bytes32)` through ethers v6), `buildChainRow` (anchored green / not anchored amber / revoked red / unavailable amber) and `combineVerdict` (revoked on-chain overrides everything; failed signatures stay red; valid signatures with missing anchor state stay amber). No anchor claim is ever made when RPC, config or ethers is missing.
+- **`/issue` (`issue.html`, `issue.js`)** — operator page using MetaMask + pinned `ethers@6.15.0`: load a record, connect wallet, switch to the configured chain, show network/account/balance, anchor on Sepolia, revoke on-chain then record the off-chain revocation with `revoke_tx`, and show tx status + Sepolia explorer links. No MetaMask shows a clear message.
+- **Verifier chain row** — `/v/{id}` loads ethers v6 (pinned) + `chain.js`, recomputes `record_hash` from the presentation, reads the registry with no wallet, and shows the on-chain row with contract address, issuer address, block time, explorer tx link, testnet disclaimer, and honest failure states (RPC down / ethers missing / not anchored = amber, revoked on-chain = red). An edited copy fails signatures and its recomputed hash is not anchored.
+- **Tests:** `tests/test_anchor.py` (valid receipt, event parsing, every mismatch, RPC error mapping, config precedence), `tests/test_api_d4.py` (chain config, full anchor flow with mocked RPC, random/malformed hash 400, wrong event rejected, missing config 503, revoke with tx, `/issue` assets), `tests/js/chain_crosscheck.mjs` (anchored / not anchored / revoked / RPC down + verdict combination).
 
 ### Development-set status (seeds 0–99, 100 batches per persona)
 
@@ -144,7 +173,7 @@ Dev seeds 0–99 exist for tuning only; test seeds 1000+ stay frozen for D6. The
 - **Schema-invalid batches** are never stored as `log_batches` rows (required columns are missing); the attempt is still written to `audit_log` with status `unverifiable`.
 - **DB conventions:** all primary keys are TEXT except `findings.id` and `audit_log.id` (INTEGER autoincrement); timestamps are ISO-8601 UTC TEXT.
 - **`canon.py`** additionally rejects floats, non-string keys and non-ASCII keys; the Node twin mirrors these checks.
-- **CI Hardhat job** is conditional on `contracts/package.json` until D4 adds the contract.
+- **CI Hardhat job** was conditional on `contracts/package.json` in D1–D3; `contracts/` now exists, so the job runs the contract tests.
 
 D2 additions:
 
@@ -171,6 +200,17 @@ D3 additions:
 - **D3 verifier scope:** runs steps 1–5 of spec 9.5 in the browser (issuer key, issuer signature, expiry + revocation, disclosure digests, holder binding) and shows an explicit placeholder for the on-chain row (step 6 arrives in D4). If the revocation list cannot be loaded, the revocation check fails rather than passing silently.
 - **`html-to-image`** is loaded from jsDelivr at pinned version `1.11.11` for the optional PNG card download only; the link/card/QR work without it.
 
+D4 additions:
+
+- **`record_hash` representation:** the database/API store the 64-character lowercase hex digest without `0x`; the chain call receives `0x` + that hex as `bytes32`, and the verifier recomputes it from the presentation with `sha256(canon({payload, signature}))` (identical to Python).
+- **Receipt verification implementation:** the backend uses a minimal JSON-RPC read (`eth_chainId`, `eth_getTransactionReceipt`) instead of `web3.py`; it validates the `Anchored` event for the exact record hash and configured registry, and stores the event's issuer address and block timestamp. Wrong event / random tx hash returns 400; duplicate anchor, revoked record or pending receipt returns 409; missing config/unreachable RPC returns 503.
+- **Chain config precedence:** `sentinel/web/config.json` holds public chain settings (`chainId`, `rpcUrl`, `registry`, `explorer`) with empty `rpcUrl`/`registry` placeholders; non-empty environment values from `.env` override the file, while empty `.env` placeholders do not erase file values. Moving testnets is config-only.
+- **Operator revocation:** for an anchored record `/issue` first sends `SentinelRegistry.revoke(recordHash)` through MetaMask and then posts the off-chain revoke with `revoke_tx`; for an unanchored record it records the off-chain revocation only. The worker wallet `/app` still revokes off-chain only. The public revocation list includes the reason and optional `revoke_tx`.
+- **Verifier metadata fetch:** `/v/{id}` fetches public `GET /api/records/{id}` metadata (no salts) only to display the anchor transaction link; the verdict itself is computed from the presentation, issuer key, revocation list, chain config and registry status.
+- **Verifier honesty states:** RPC unreachable, missing ethers/CDN, missing chain config or not-yet-anchored show amber, never green; a revoked on-chain record is red and overrides everything; an edited presentation fails signatures and its recomputed hash is not anchored (amber chain row).
+- **Contract details:** Hardhat compiles Solidity 0.8.24 with `sources: "./"` plus a source-path filter so `SentinelRegistry.sol` sits directly in `contracts/` as in the spec layout; the deploy script refuses any chain other than Sepolia; the deployer is owner and initial issuer. The Sepolia deployment itself needs a throwaway wallet, RPC URL and test ETH in `.env` and is not performed by the test suite.
+- **MetaMask/CDN dependency:** `/issue` needs MetaMask and pinned `ethers@6.15.0` from jsDelivr; without them it shows clear messages, and already-anchored records still verify in `/v/{id}` with no wallet.
+
 ## Privacy and data notes
 
 - All logs, names, colleges and artifacts are synthetic and generated locally.
@@ -179,7 +219,7 @@ D3 additions:
 
 ## External tools and licences (to be completed in D7)
 
-Python runtime: FastAPI (MIT), Uvicorn (BSD-3-Clause), Pydantic / pydantic-settings (MIT), SQLAlchemy (MIT), cryptography (Apache-2.0 / BSD-3-Clause), google-genai (Apache-2.0), numpy (BSD-3-Clause), qrcode (BSD-3-Clause), web3.py (MIT). Dev: pytest (MIT), httpx (BSD-3-Clause), ruff (MIT). Front end: `html-to-image@1.11.11` (MIT, CDN script from jsDelivr, used only for the optional PNG card download; pinned exact version). Node, Hardhat, ethers and other libraries arrive in D4 and will be listed with pinned versions and licences in D7.
+Python runtime: FastAPI (MIT), Uvicorn (BSD-3-Clause), Pydantic / pydantic-settings (MIT), SQLAlchemy (MIT), cryptography (Apache-2.0 / BSD-3-Clause), google-genai (Apache-2.0), numpy (BSD-3-Clause), qrcode (BSD-3-Clause), web3.py (MIT). Dev: pytest (MIT), httpx (BSD-3-Clause), ruff (MIT). Front end: `html-to-image@1.11.11` (MIT, CDN script from jsDelivr, used only for the optional PNG card download; pinned exact version) and `ethers@6.15.0` (MIT, UMD build from jsDelivr, used for the read-only Sepolia registry check on `/v/{id}` and MetaMask transactions on `/issue`; pinned exact version). Contracts dev tooling (`contracts/package.json`): Hardhat 2.29.2 (MIT), `@nomicfoundation/hardhat-toolbox` 5.0.0 (MIT), ethers 6.15.0 (MIT), TypeScript 5.6.3 (Apache-2.0), ts-node 10.9.2 (MIT), chai 4.5.0 (MIT), dotenv 16.4.7 (BSD-2-Clause). Other transitive build-time libraries are pinned in `contracts/package-lock.json`; full licence inventory repeated in D7.
 
 ## Limitations
 
@@ -187,4 +227,4 @@ The full limitations list lives in spec section 16 and will be repeated here in 
 
 ## Repository layout
 
-Matches spec section 12 with the `sentinel/` package name. D1 adds `sentinel/schemas.py` and `sentinel/constants.py` for boundary models and shared protocol constants. D2 adds `sentinel/features.py`, `sentinel/consent.py`, `sentinel/validation.py`, `sentinel/review.py`, `sentinel/scoring.py`, `sentinel/router.py`, `sentinel/rules/` and `sentinel/web/` (the review console). D3 adds `sentinel/issuer.py`, `sentinel/presenter.py`, `sentinel/verifier.py` and the worker/verifier pages plus `canon.js`/`card.js` in `sentinel/web/`. `sentinel/eval/`, `contracts/`, `docs/` and later modules arrive in their phases.
+Matches spec section 12 with the `sentinel/` package name. D1 adds `sentinel/schemas.py` and `sentinel/constants.py` for boundary models and shared protocol constants. D2 adds `sentinel/features.py`, `sentinel/consent.py`, `sentinel/validation.py`, `sentinel/review.py`, `sentinel/scoring.py`, `sentinel/router.py`, `sentinel/rules/` and `sentinel/web/` (the review console). D3 adds `sentinel/issuer.py`, `sentinel/presenter.py`, `sentinel/verifier.py` and the worker/verifier pages plus `canon.js`/`card.js` in `sentinel/web/`. D4 adds `sentinel/anchor.py`, `sentinel/web/chain.js`, `issue.html`/`issue.js`/`config.json`, and `contracts/` (`SentinelRegistry.sol`, Hardhat tests, deploy script, config). `sentinel/eval/`, `docs/` and later modules arrive in their phases.
