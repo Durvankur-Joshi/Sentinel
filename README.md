@@ -4,7 +4,7 @@
 
 Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem Statement 4, sponsored by Rings (The Painsparc Company). It turns a worker's consented, signed work-session logs into a signed, privacy-preserving skill record, anchored by hash on Ethereum Sepolia, which an employer can verify in the browser in under 60 seconds.
 
-> **Status: D1 Foundations and D2 Validation complete.** Records, Web3, agents, evaluation and packaging are built in later phases (see [Build status](#build-status)).
+> **Status: D1 Foundations, D2 Validation and D3 Records complete.** Web3, agents, evaluation and packaging are built in later phases (see [Build status](#build-status)).
 
 ## What the demo must make obvious
 
@@ -34,7 +34,7 @@ Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem State
 |---|---|---|
 | D1 | Repo, CI, lint; canonical JSON + shared vectors (Python + Node); crypto; keys; DB; generator v1 + mock Rings signer; ingest + integrity checks | **Done** |
 | D2 | Features; rules R1–R8; scoring + router; consent; validation pipeline; review queue + console v1; API (validation path) | **Done** |
-| D3 | Record builder; selective disclosure; holder-bound presentations; verifier page; card + QR; expiry + revocation | Not started |
+| D3 | Record builder; selective disclosure; holder-bound presentations; verifier page; card + QR; expiry + revocation | **Done** |
 | D4 | `SentinelRegistry.sol` + Hardhat tests; Sepolia deploy; `/issue` + MetaMask; anchor API with receipt check; verifier chain row | Not started |
 | D5 | Evidence agent + deterministic fallback; LLM reviewer + injection fixture; Summary Agent (EN + HI/MR) | Not started |
 | D6 | Hard-case personas; tune on dev; one frozen run on test; baselines + ablations; timed verification trials | Not started |
@@ -46,7 +46,7 @@ Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem State
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env                      # fill values; never commit .env
-python -m sentinel.keys init              # keys/issuer_p256.pem + keys/rings_sim_p256.pem, mode 600
+python -m sentinel.keys init              # keys/issuer_p256.pem + keys/rings_sim_p256.pem + keys/holder_p256.pem, mode 600
 ```
 
 ### Generate and ingest synthetic logs
@@ -64,7 +64,7 @@ The generator content is deterministic per `(persona, seed)`; only the ECDSA sig
 | `padded` | 10–14 sessions, 82–94% difficulty-1 tasks, idle share 65–85%, near-duplicate artifacts from three themes |
 | `scripted_fake` | 4–6 sessions of 42–50 tasks each in about 20 minutes, gap CV 0.02–0.1, durations below the difficulty minimum, one template artifact |
 
-### Run the review console (D2)
+### Run the review console and worker wallet (D2 + D3)
 
 ```bash
 python -m sentinel.keys init               # once; keys stay out of git
@@ -73,12 +73,18 @@ uvicorn sentinel.app:app --reload          # http://127.0.0.1:8000 -> /review
 
 `POST /api/demo/ingest/{persona}` loads one synthetic batch per call; without a `seed` it picks the lowest seed not yet stored, so repeated calls keep adding data. Then: `POST /api/consents` -> `POST /api/evidence/run` -> watch the queue at `/review`, approve or reject with a note.
 
+D3 adds the worker and employer pages:
+
+- **`/app` (worker wallet):** load a persona's logs, tick the sessions to consent to, run the validation, issue the signed record (only when `verified`), revoke it, pick fields to reveal, set audience + link lifetime, and get a share card with a server-side QR SVG. The optional **Download PNG** uses `html-to-image@1.11.11` from jsDelivr; everything else works without it.
+- **`/v/{presentation_id}` (employer verifier):** fetches the presentation, `/.well-known/issuer.json` and `/api/revocations`, then re-runs every check in the browser with WebCrypto. It shows three blocks: verdict banner, what was shared (revealed fields, audience, expiry, hidden-field count, check list), and what this proves / does not prove. The on-chain row is a clearly marked placeholder until D4. WebCrypto requires `http://localhost` or HTTPS.
+- A stranger can verify with no wallet and no account. For a quick run: open `/app`, pick `genuine`, go through steps 1–5, then open the presentation link in a private window. Edit a copy of the presentation JSON (or revoke the record from `/app`) to see verification fail.
+
 ### Tests and checks
 
 ```bash
 ruff check .
 pytest -q
-node tests/js/verify_crosscheck.mjs       # canonical JSON vectors + Python<->Node WebCrypto ES256
+node tests/js/verify_crosscheck.mjs       # canon.js vectors + Python<->Node ES256 + presentation vector
 ```
 
 CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the Node cross-check and Hardhat tests. [ASSUMPTION] The Hardhat job skips itself until `contracts/package.json` exists (D4).
@@ -103,7 +109,17 @@ CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the 
 - **`sentinel/validation.py`** — the deterministic pipeline: consent active -> events of consented sessions -> rules -> score -> route -> stored Validation + Findings, and a ReviewItem when a human must look. The stored result carries score breakdown, per-rule numbers, per-session timelines, cited artifact excerpts (≤500 chars) and route reasons.
 - **`sentinel/review.py`** — the queue (pending/approved/rejected, oldest first, with age, score and findings) and decisions: **Approve** makes the validation `verified`, **Reject** makes it `flagged`; both require a note and are audited.
 - **`sentinel/app.py` + `sentinel/web/`** — the D2 API surface (below) and the review console v1 at `/review` (queue tabs, case view with findings and evidence chips, per-session timeline lanes, artifact excerpts, numbers behind each rule, decision form). Vanilla JS, no build step; untrusted text is rendered with `textContent` only.
-- **API (D2 scope):** `POST /api/demo/ingest/{persona}` (201, optional `{seed}`), `GET /api/users/{id}/sessions`, `POST /api/consents`, `POST /api/evidence/run`, `GET /api/validations/{id}`, `GET /api/review/queue?state=`, `POST /api/review/{item_id}/decision`, plus `/review` and `/static`. Errors are always `{"error": {"code", "message"}}`. Record, presentation, summary, revoke and chain endpoints arrive in D3/D4.
+- **API (D2 scope):** `POST /api/demo/ingest/{persona}` (201, optional `{seed}`), `GET /api/users/{id}/sessions`, `POST /api/consents`, `POST /api/evidence/run`, `GET /api/validations/{id}`, `GET /api/review/queue?state=`, `POST /api/review/{item_id}/decision`, plus `/review` and `/static`. Errors are always `{"error": {"code", "message"}}`. Record, presentation and revoke endpoints arrived in D3; summary and chain endpoints arrive in D4/D5.
+
+## What D3 delivers
+
+- **`sentinel/issuer.py`** — issues a signed record only from a validation whose effective status is `verified` (unverified cases return `not_verified`; a human approval in `/review` makes a case issuable). The payload carries `record_id`, `schema=sentinel/1`, `issuer`, issuer `kid`, `issued_at`, `expires_at` (90 days), validation summary, `evidence_commitment` (sorted chain tips of the consented batches), `cnf` (holder public JWK) and `_sd` (digests of the five hideable fields plus 4 decoys, sorted and unique). Name, college, skills, stats and limitations never appear in the payload — only in salted disclosure triples stored server-side (`salts_json`, never returned by the API). `record_hash = sha256(canon({payload, signature}))` is the only value D4 will anchor. Also: off-chain revocation (`POST /api/records/{id}/revoke`, public list), `issuer_document()` for `/.well-known/issuer.json`, and `record_metadata()` (no salts).
+- **`sentinel/presenter.py`** — builds a holder-bound presentation (spec 8.3): the chosen disclosures sorted by field name, `binding = {aud, nonce, iat, exp, record_id, sdh, sig}` where `sdh = b64u(sha256(canon(disclosures)))` and `sig` is the holder's ES256 signature over `canon({aud, nonce, iat, exp, record_id, sdh})`. Hidden fields never leave the wallet. Revoked or expired records cannot be presented; `fields` must be known hideable fields; `audience` 1–200 chars; `ttl_minutes` 1–10080.
+- **`sentinel/verifier.py`** — Python mirror of the browser verifier for tests: shape, issuer key by `kid`, issuer signature, record expiry, revocation list, each disclosure digest in `_sd`, holder binding (record id, time window, `sdh`, holder signature against `cnf`). Returns named steps with pass/fail details and an honest "does not prove skill or authorship" note.
+- **`sentinel/keys.py`** — `keys init` now also creates `keys/holder_p256.pem` (mode 600); existing keys are still kept, so running it on an old key directory adds only the missing holder key.
+- **`sentinel/web/`** — `canon.js` (browser canonical-JSON twin), `app.html` + `app.js` + `card.js` (worker wallet and share card), `verify.html` + `verify.js` (browser verifier using WebCrypto; DOM-safe textContent rendering), plus D3 styles in `style.css`.
+- **API (D3 scope):** `POST /api/records` (201; 409 `not_verified`, 404 `validation_not_found`), `GET /api/records/{id}` (no salts), `POST /api/records/{id}/revoke`, `GET /api/revocations`, `POST /api/presentations` (201), `GET /api/presentations/{id}` (spec 8.3 body), `GET /api/presentations/{id}/qr` (SVG, `image/svg+xml`), `GET /.well-known/issuer.json`, `/app`, `/v/{presentation_id}`. Missing issuer or holder key returns 503 `keys_unavailable` with the `keys init` hint.
+- **Tests and vectors:** `tests/test_issuer.py`, `tests/test_presenter.py`, `tests/test_verifier.py`, `tests/test_api_d3.py`, and `tests/vectors/presentation_vector.json` (fixed test-only P-256 keys) verified end-to-end by `tests/js/verify_crosscheck.mjs` using the real browser `canon.js`, including tampered payload/signature/disclosure/audience/window cases.
 
 ### Development-set status (seeds 0–99, 100 batches per persona)
 
@@ -142,15 +158,28 @@ D2 additions:
 - **Consent details:** duplicate `session_ids` are deduplicated in caller order; expiry is inclusive (`expires_at` itself is already expired); sessions of unverifiable batches cannot be consented to.
 - **Generator ids are namespaced** (`b_`, `s_`, `e_` prefixed with a per-`batch_token` derived from `sha256("sentinel:{persona}:{seed}")[:8]`), so multiple seeds of the same persona can share one database without primary-key collisions; artifact pools were widened so genuine batches stay below R6's weak threshold.
 
+D3 additions:
+
+- **Record lifetime** is 90 days (`RECORD_TTL_DAYS`) — the spec gives no record lifetime.
+- **Decoy digests:** `_sd` holds the 5 real field digests plus 4 decoys (spec allows 3–5), so the count of hidden fields is not revealed by `_sd` length alone.
+- **Skill level definition:** `skills[{tag, level, events, success_bp}]` is built over completed work events carrying the tag; `level` is the highest `difficulty` among *successful* completed events (0 when the tag has no wins); `success_bp = successes * 10000 // tagged_events`. `stats` are integer aggregates over the consented sessions (`work_hours = work_s // 3600`).
+- **Presentation lifetime bounds:** `ttl_minutes` is 1–10080 (one week); recorded on both the binding (`exp`) and `presentations.expires_at`. `audience` is trimmed, 1–200 characters.
+- **Holder key on the backend:** the prototype's backend plays the holder wallet (same as salts), signing presentations with `keys/holder_p256.pem`; the public key is stored in the record's `cnf` and in `users.holder_jwk`. A production system would keep this key and the salts on the worker's device.
+- **Limitations text** is fixed for every record (`LIMITATIONS_TEXT`) so it cannot be quietly softened when disclosed.
+- **Disclosure order** is sorted by field name, so the same field set always produces the same `sdh` for a given disclosure array.
+- **Revocation list** is public and includes the reason text; record status is set to `revoked` and every existing presentation fails the verifier's revocation step (the verifier checks the live list on every load).
+- **D3 verifier scope:** runs steps 1–5 of spec 9.5 in the browser (issuer key, issuer signature, expiry + revocation, disclosure digests, holder binding) and shows an explicit placeholder for the on-chain row (step 6 arrives in D4). If the revocation list cannot be loaded, the revocation check fails rather than passing silently.
+- **`html-to-image`** is loaded from jsDelivr at pinned version `1.11.11` for the optional PNG card download only; the link/card/QR work without it.
+
 ## Privacy and data notes
 
 - All logs, names, colleges and artifacts are synthetic and generated locally.
 - The backend holds all demo keys and salts in the prototype; a production system would keep the holder key and salts on the worker's device.
-- `records.salts_json` will belong to the worker's wallet; in this prototype the backend plays that wallet (to be repeated in the final README, per spec 7.3).
+- `records.salts_json` and the holder key belong to the worker's wallet in a real deployment; in this prototype the backend plays that wallet (spec 7.3). Presentations only ever contain the fields the worker chose to reveal plus the holder binding.
 
 ## External tools and licences (to be completed in D7)
 
-Python runtime: FastAPI (MIT), Uvicorn (BSD-3-Clause), Pydantic / pydantic-settings (MIT), SQLAlchemy (MIT), cryptography (Apache-2.0 / BSD-3-Clause), google-genai (Apache-2.0), numpy (BSD-3-Clause), qrcode (BSD-3-Clause), web3.py (MIT). Dev: pytest (MIT), httpx (BSD-3-Clause), ruff (MIT). Node, Hardhat, ethers and other front-end libraries are added in D3/D4 and will be listed with pinned versions and licences in D7.
+Python runtime: FastAPI (MIT), Uvicorn (BSD-3-Clause), Pydantic / pydantic-settings (MIT), SQLAlchemy (MIT), cryptography (Apache-2.0 / BSD-3-Clause), google-genai (Apache-2.0), numpy (BSD-3-Clause), qrcode (BSD-3-Clause), web3.py (MIT). Dev: pytest (MIT), httpx (BSD-3-Clause), ruff (MIT). Front end: `html-to-image@1.11.11` (MIT, CDN script from jsDelivr, used only for the optional PNG card download; pinned exact version). Node, Hardhat, ethers and other libraries arrive in D4 and will be listed with pinned versions and licences in D7.
 
 ## Limitations
 
@@ -158,4 +187,4 @@ The full limitations list lives in spec section 16 and will be repeated here in 
 
 ## Repository layout
 
-Matches spec section 12 with the `sentinel/` package name. D1 adds `sentinel/schemas.py` and `sentinel/constants.py` for boundary models and shared protocol constants. D2 adds `sentinel/features.py`, `sentinel/consent.py`, `sentinel/validation.py`, `sentinel/review.py`, `sentinel/scoring.py`, `sentinel/router.py`, `sentinel/rules/` and `sentinel/web/` (the review console). `sentinel/eval/`, `contracts/`, `docs/` and later modules arrive in their phases.
+Matches spec section 12 with the `sentinel/` package name. D1 adds `sentinel/schemas.py` and `sentinel/constants.py` for boundary models and shared protocol constants. D2 adds `sentinel/features.py`, `sentinel/consent.py`, `sentinel/validation.py`, `sentinel/review.py`, `sentinel/scoring.py`, `sentinel/router.py`, `sentinel/rules/` and `sentinel/web/` (the review console). D3 adds `sentinel/issuer.py`, `sentinel/presenter.py`, `sentinel/verifier.py` and the worker/verifier pages plus `canon.js`/`card.js` in `sentinel/web/`. `sentinel/eval/`, `contracts/`, `docs/` and later modules arrive in their phases.
