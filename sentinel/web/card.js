@@ -33,7 +33,20 @@
       add("Work logged", `${stats.work_hours} h`);
       add("Artifacts", stats.artifacts);
     }
-    add("Limitations", revealed.limitations);
+    if (typeof revealed.summary_en === "string") add("Summary (English)", revealed.summary_en);
+    const hiMr = revealed["summary_hi|mr"];
+    if (hiMr && typeof hiMr === "object") {
+      if (typeof hiMr.hi === "string") add("Summary (हिंदी)", hiMr.hi);
+      if (typeof hiMr.mr === "string") add("Summary (मराठी)", hiMr.mr);
+    }
+    const limitations = revealed.limitations;
+    if (limitations && typeof limitations === "object") {
+      if (typeof limitations.en === "string") add("Limitations (English)", limitations.en);
+      if (typeof limitations.hi === "string") add("Limitations (हिंदी)", limitations.hi);
+      if (typeof limitations.mr === "string") add("Limitations (मराठी)", limitations.mr);
+    } else {
+      add("Limitations", limitations);
+    }
     return rows;
   }
 

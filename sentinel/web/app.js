@@ -133,6 +133,8 @@ async function loadSessions() {
     toggle("step-issue", false);
     toggle("step-share", false);
     toggle("step-card", false);
+    toggle("run-findings", false);
+    toggle("summary-box", false);
   } catch (error) {
     showError(`Could not list sessions — ${error.message}`);
   }
@@ -209,21 +211,97 @@ async function runValidation() {
   }
 }
 
+function llmSkippedText(reason) {
+  const labels = {
+    not_triggered: "not triggered (score outside the review band and no R5/R6 finding)",
+    no_api_key: "GEMINI_API_KEY is not configured, so the reviewer was skipped",
+    invalid_response: "the response was malformed twice and skipped",
+    model_error: "the model call failed and was skipped",
+    client_error: "the model client could not start",
+  };
+  return labels[reason] || reason || "skipped";
+}
+
+function renderValidationFindings(detail) {
+  const box = $("run-findings");
+  box.textContent = "";
+  const findings = Array.isArray(detail.findings) ? detail.findings : [];
+  if (!findings.length) {
+    box.appendChild(h("p", { class: "muted", text: "No rule or reviewer finding fired on the consented sessions." }));
+  } else {
+    box.appendChild(h("p", {}, h("strong", { text: "What was found" })));
+    const list = h("ul", { class: "plain-list" });
+    for (const finding of findings) {
+      const label = finding.rule_id === "LLM"
+        ? "LLM Reviewer (advice only)"
+        : `${finding.rule_id} · ${finding.title || "rule"}`;
+      list.appendChild(h("li", {},
+        h("strong", { text: label }), ` (+${finding.weight_bp} bp, ${finding.severity}): `,
+        String(finding.explanation || "")
+      ));
+    }
+    box.appendChild(list);
+  }
+  box.hidden = false;
+}
+
+function renderAgentLog(detail) {
+  const log = $("agent-log");
+  log.textContent = "";
+  const agent = detail.agent || {};
+  if (agent.mode === "gemini") {
+    log.appendChild(h("p", { class: "muted", text: `Evidence Agent ran with ${agent.model || "configured model"} (${agent.calls ?? 0} of ${agent.max_calls ?? "?"} tool calls).` }));
+  } else {
+    log.appendChild(h("p", {
+      class: "muted",
+      text: `Deterministic fallback (${agent.fallback_reason || "unavailable"}): every rule ran on every consented session with the same output shape.`,
+    }));
+  }
+  if (agent.notes) {
+    log.appendChild(h("p", { class: "muted", text: `Agent notes (untrusted advice): ${agent.notes}` }));
+  }
+  const entries = Array.isArray(detail.agent_log) ? detail.agent_log : [];
+  if (entries.length) {
+    const list = h("ol", { class: "agent-steps" });
+    for (const entry of entries) {
+      const args = entry && entry.args && Object.keys(entry.args).length
+        ? JSON.stringify(entry.args)
+        : "{}";
+      const outcome = entry && entry.error
+        ? `error ${entry.error}`
+        : `${entry ? entry.result_size : 0} chars`;
+      list.appendChild(h("li", {},
+        h("strong", { text: String((entry && entry.name) || "tool") }), " ",
+        h("span", { class: "mono", text: args }), " ",
+        h("span", { class: "muted", text: `→ ${outcome} (${(entry && entry.phase) || "agent"})` })
+      ));
+    }
+    log.appendChild(list);
+  } else {
+    log.appendChild(h("p", { class: "muted", text: "The deterministic rules R1–R8 ran on your consented sessions and the router decided in code." }));
+  }
+  if (detail.llm) {
+    const llm = detail.llm;
+    const count = Array.isArray(llm.findings) ? llm.findings.length : 0;
+    log.appendChild(h("p", {
+      class: "muted",
+      text: `LLM Reviewer advice (never a judge): ${llm.verdict}, confidence ${pct(llm.confidence_bp)} (${llm.confidence_bp} bp), ${count} finding(s)${llm.forced_review ? "; forced human review" : ""}.`,
+    }));
+    for (const finding of llm.findings || []) {
+      log.appendChild(h("p", { class: "muted", text: `Advice finding [${finding.severity}] ${finding.issue}` }));
+    }
+  } else {
+    log.appendChild(h("p", { class: "muted", text: `LLM Reviewer not run: ${llmSkippedText(detail.llm_skipped)}.` }));
+  }
+  log.appendChild(h("p", { class: "muted", text: `Reasons: ${(detail.route_reasons || []).join("; ")}` }));
+}
+
 async function showValidationDetail() {
   try {
     const detail = await api(`/api/validations/${state.validationId}`);
     state.validationDetail = detail;
-    const log = $("agent-log");
-    log.textContent = "";
-    if (Array.isArray(detail.agent_log) && detail.agent_log.length) {
-      for (const entry of detail.agent_log) log.appendChild(h("li", { text: String(entry) }));
-    } else {
-      log.append(
-        h("p", { class: "muted", text: "The deterministic rules R1–R8 ran on your consented sessions and the router decided in code." }),
-        h("p", { class: "muted", text: `Reasons: ${detail.route_reasons.join("; ")}` })
-      );
-      log.append(h("p", { class: "muted", text: "The Evidence Agent and LLM Reviewer (advice only) arrive in D5." }));
-    }
+    renderValidationFindings(detail);
+    renderAgentLog(detail);
   } catch (error) {
     showError(`Could not load validation detail — ${error.message}`);
   }
@@ -263,9 +341,25 @@ async function issueRecord() {
     toggle("revoke-box", true);
     toggle("step-share", true);
     toggle("step-card", false);
+    await loadSummary();
   } catch (error) {
     showError(`Record refused — ${error.message}`);
   }
+}
+
+async function loadSummary() {
+  if (!state.record) return;
+  const box = $("summary-box");
+  const lang = $("summary-lang").value;
+  try {
+    const data = await api(`/api/summary/${encodeURIComponent(state.record.record_id)}?lang=${encodeURIComponent(lang)}`);
+    $("summary-text").textContent = data.summary;
+    $("summary-limitations").textContent = data.limitations;
+  } catch (error) {
+    $("summary-text").textContent = `Summary unavailable — ${error.message}`;
+    $("summary-limitations").textContent = "";
+  }
+  box.hidden = false;
 }
 
 async function revokeRecord() {
@@ -294,7 +388,15 @@ async function revokeRecord() {
 
 function chosenFields() {
   const picked = [];
-  const map = { "field-name": "name", "field-college": "college", "field-skills": "skills", "field-stats": "stats", "field-limitations": "limitations" };
+  const map = {
+    "field-name": "name",
+    "field-college": "college",
+    "field-skills": "skills",
+    "field-stats": "stats",
+    "field-summary-en": "summary_en",
+    "field-summary-hi": "summary_hi|mr",
+    "field-limitations": "limitations",
+  };
   for (const [id, name] of Object.entries(map)) {
     if ($(id).checked) picked.push(name);
   }
@@ -393,6 +495,7 @@ function boot() {
   $("run-validation").addEventListener("click", runValidation);
   $("issue-record").addEventListener("click", issueRecord);
   $("revoke-record").addEventListener("click", revokeRecord);
+  $("summary-lang").addEventListener("change", loadSummary);
   $("create-presentation").addEventListener("click", createPresentation);
 }
 

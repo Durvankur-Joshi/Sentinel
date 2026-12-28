@@ -68,15 +68,17 @@
 
       <section class="card" id="step-run" hidden>
         <h3>3 · Run the validation</h3>
-        <p class="hint">Deterministic rules R1–R8 run on exactly the consented sessions. The status
-          below is computed by code; nothing an LLM says can change it.</p>
+        <p class="hint">Deterministic rules R1–R8 run on exactly the consented sessions. The Evidence
+          Agent chooses read-only tools within its call budget; the LLM Reviewer is advice only. The
+          score and status below are computed by code from every finding.</p>
         <div class="row">
           <button id="run-validation" class="btn" type="button">Run validation</button>
           <span id="run-status" class="badge"></span>
         </div>
         <div id="run-result" class="sub-result" hidden></div>
+        <div id="run-findings" class="sub-result" hidden></div>
         <div id="run-agent" class="agent-note" hidden>
-          <h4>What the system did</h4>
+          <h4>What the agent did</h4>
           <div id="agent-log"></div>
         </div>
       </section>
@@ -90,6 +92,19 @@
           <button id="issue-record" class="btn" type="button">Issue record</button>
         </div>
         <div id="record-result" class="sub-result" hidden></div>
+        <div id="summary-box" class="agent-note" hidden>
+          <h4>Summary for employers <span class="tag">fact sheet + fixed limitations</span></h4>
+          <div class="row">
+            <label for="summary-lang">Language</label>
+            <select id="summary-lang">
+              <option value="en" selected>English</option>
+              <option value="hi">हिंदी (Hindi)</option>
+              <option value="mr">मराठी (Marathi)</option>
+            </select>
+          </div>
+          <p id="summary-text"></p>
+          <p id="summary-limitations" class="muted"></p>
+        </div>
         <div id="revoke-box" class="row" hidden>
           <label for="revoke-reason">Revoke (reason required)</label>
           <input id="revoke-reason" type="text" size="32" placeholder="e.g. applying elsewhere">
@@ -108,6 +123,8 @@
           <label><input type="checkbox" id="field-college"> college</label>
           <label><input type="checkbox" id="field-skills" checked> skills</label>
           <label><input type="checkbox" id="field-stats" checked> stats</label>
+          <label><input type="checkbox" id="field-summary-en" checked> summary (English)</label>
+          <label><input type="checkbox" id="field-summary-hi"> summary (Hindi / Marathi)</label>
           <label><input type="checkbox" id="field-limitations" checked> limitations</label>
         </fieldset>
         <div class="row">

@@ -318,6 +318,8 @@ const FIELD_LABELS = {
   college: "College",
   skills: "Skills",
   stats: "Stats",
+  summary_en: "Summary (English)",
+  "summary_hi|mr": "Summary (Hindi / Marathi)",
   limitations: "Limitations",
 };
 
@@ -353,6 +355,22 @@ function renderRevealedField(name, value) {
       grid.append(h("dt", { text: label }), h("dd", { text: String(shown) }));
     }
     block.appendChild(grid);
+  } else if (name === "summary_hi|mr" && value && typeof value === "object") {
+    for (const [code, label] of [["hi", "हिंदी"], ["mr", "मराठी"]]) {
+      if (typeof value[code] === "string" && value[code]) {
+        const paragraph = h("p", {});
+        paragraph.append(h("strong", { text: `${label}: ` }), value[code]);
+        block.appendChild(paragraph);
+      }
+    }
+  } else if (name === "limitations" && value && typeof value === "object") {
+    for (const [code, label] of [["en", "English"], ["hi", "हिंदी"], ["mr", "मराठी"]]) {
+      if (typeof value[code] === "string" && value[code]) {
+        const paragraph = h("p", {});
+        paragraph.append(h("strong", { text: `${label}: ` }), value[code]);
+        block.appendChild(paragraph);
+      }
+    }
   } else if (typeof value === "string" || typeof value === "number") {
     block.appendChild(h("p", { text: String(value) }));
   } else {

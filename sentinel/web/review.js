@@ -307,8 +307,8 @@ function renderLlm(data) {
         h("strong", { text: "Not run." }),
         " ",
         data.llm_used
-          ? "The LLM Reviewer was invoked but returned no usable result."
-          : "This case was decided by deterministic rules only. The LLM Reviewer (advice only, escalate-only: high +1500 bp, medium +700 bp, low +0, capped at 3000 bp) arrives in D5.",
+          ? "The LLM Reviewer was invoked but returned no usable result; the score and status above come from the deterministic rules only."
+          : `The LLM Reviewer was not used (${String(data.llm_skipped || "not triggered")}). This case was decided by deterministic rules only. Advice can only add findings or force human review: high +1500 bp, medium +700 bp, low +0, capped at 3000 bp.`,
       ),
     );
     return;
