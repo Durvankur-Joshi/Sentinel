@@ -240,14 +240,25 @@ async function issueRecord() {
     });
     state.record = record;
     state.hideable = record.hideable_fields || [];
+    try {
+      window.localStorage.setItem("sentinel:lastRecord", record.record_id);
+    } catch {
+      /* storage is optional */
+    }
     const box = $("record-result");
     box.textContent = "";
     box.hidden = false;
+    const operatorLink = h("a", {
+      href: `/issue?record=${encodeURIComponent(record.record_id)}`,
+      class: "btn btn-ghost",
+      text: "Anchor on Sepolia (operator page) →",
+    });
     box.append(
       h("p", {}, "Record issued: ", h("strong", { text: record.record_id }), "."),
       h("p", { class: "muted", text: `signed ${record.issued_at} · expires ${record.expires_at}` }),
       h("p", { class: "muted mono", text: `record_hash ${record.record_hash}` }),
-      h("p", { class: "muted", text: "Anchoring this hash on Sepolia arrives in D4." })
+      h("p", {}, operatorLink),
+      h("p", { class: "muted", text: "The operator page connects MetaMask and anchors only this 32-byte record hash on Sepolia." })
     );
     toggle("revoke-box", true);
     toggle("step-share", true);

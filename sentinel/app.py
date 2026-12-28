@@ -1,4 +1,4 @@
-"""FastAPI application for the Sentinel prototype (spec section 10, D2 + D3 scope).
+"""FastAPI application for the Sentinel prototype (spec section 10, D2 + D3 + D4 scope).
 
 D2 exposes the validation path and the review console v1:
 ingest a synthetic persona batch -> list a worker's sessions -> record consent
@@ -10,10 +10,14 @@ revoke it, create holder-bound presentations with selective disclosure, the
 public presentation JSON, a server-side QR SVG, `/.well-known/issuer.json`,
 and the `/app` (worker) and `/v/{id}` (verifier) pages.
 
+D4 adds the Web3 path: the chain configuration endpoint, the anchor endpoint
+that verifies a Sepolia transaction receipt before storing it, and the
+`/issue` operator page (MetaMask). The verifier page checks the registry
+directly in the browser.
+
 Stable errors always use `{"error": {"code": "...", "message": "..."}}`.
-The `/issue` page and anchor endpoints arrive in D4; the database, the mock
-signer and the issuer/holder keys are opened lazily on first use so importing
-`sentinel.app:app` never touches `data/` or `keys/`.
+The database, the mock signer and the issuer/holder keys are opened lazily on
+first use so importing `sentinel.app:app` never touches `data/` or `keys/`.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from sentinel.anchor import AnchorError, JsonRpcClient, anchor_record, chain_config
 from sentinel.config import Settings, get_settings
 from sentinel.consent import ConsentError, create_consent
 from sentinel.db import open_database, session_scope
@@ -145,6 +150,16 @@ class PresentationRequest(BaseModel):
     fields: list[str]
     audience: str
     ttl_minutes: StrictInt
+
+
+class AnchorRequest(BaseModel):
+    """Body of `POST /api/records/{id}/anchor` (spec section 9.4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tx_hash: str = Field(min_length=1)
+    block: StrictInt
+    chain_id: StrictInt
 
 
 def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
@@ -263,6 +278,31 @@ def _raise_presenter_error(exc: PresenterError) -> NoReturn:
     raise ApiError(_PRESENTER_STATUS.get(exc.code, 422), exc.code, str(exc))
 
 
+_ANCHOR_STATUS = {
+    "record_not_found": 404,
+    "already_anchored": 409,
+    "record_revoked": 409,
+    "receipt_not_found": 409,
+    "invalid_tx_hash": 400,
+    "invalid_block": 400,
+    "chain_mismatch": 400,
+    "tx_failed": 400,
+    "block_mismatch": 400,
+    "wrong_registry": 400,
+    "anchor_event_not_found": 400,
+    "registry_not_configured": 503,
+    "rpc_not_configured": 503,
+    "rpc_unavailable": 503,
+    "rpc_chain_mismatch": 502,
+    "rpc_error": 502,
+    "invalid_chain_config": 503,
+}
+
+
+def _raise_anchor_error(exc: AnchorError) -> NoReturn:
+    raise ApiError(_ANCHOR_STATUS.get(exc.code, 422), exc.code, str(exc))
+
+
 def _validation_payload(db: Session, validation: Validation) -> dict[str, Any]:
     """Full validation detail for the API and the review console."""
     result: dict[str, Any] = validation.result or {}
@@ -331,6 +371,7 @@ def create_app(
     app.state.signer = None
     app.state.issuer_key = None
     app.state.holder_key = None
+    app.state.rpc_client = None
 
     @app.exception_handler(ApiError)
     async def _handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
@@ -644,6 +685,38 @@ def create_app(
         image.save(buffer)
         return Response(content=buffer.getvalue(), media_type="image/svg+xml")
 
+    @app.post("/api/records/{record_id}/anchor")
+    def post_anchor(
+        record_id: str,
+        payload: AnchorRequest,
+        request: Request,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Verify the Sepolia transaction receipt for this anchor, then store it."""
+        try:
+            chain = chain_config(app.state.settings, WEB_DIR)
+            rpc = request.app.state.rpc_client or JsonRpcClient(chain["rpcUrl"])
+            record = anchor_record(
+                db,
+                record_id,
+                tx_hash=payload.tx_hash,
+                block=payload.block,
+                chain_id=payload.chain_id,
+                chain=chain,
+                rpc=rpc,
+            )
+        except AnchorError as exc:
+            _raise_anchor_error(exc)
+        return record_metadata(record)
+
+    @app.get("/api/config/chain")
+    def get_chain_config() -> dict[str, Any]:
+        """Chain id, read-only RPC URL, registry address and explorer for the front end."""
+        try:
+            return chain_config(app.state.settings, WEB_DIR)
+        except AnchorError as exc:
+            _raise_anchor_error(exc)
+
     @app.get("/.well-known/issuer.json", include_in_schema=False)
     def well_known_issuer(request: Request) -> dict[str, Any]:
         """Issuer public keys (spec 8.4); the verifier shows the key fingerprint."""
@@ -652,6 +725,11 @@ def create_app(
     @app.get("/app", include_in_schema=False)
     def worker_app_page() -> FileResponse:
         return FileResponse(WEB_DIR / "app.html")
+
+    @app.get("/issue", include_in_schema=False)
+    def issue_page() -> FileResponse:
+        """Operator page: connect MetaMask, anchor or revoke on Sepolia."""
+        return FileResponse(WEB_DIR / "issue.html")
 
     @app.get("/v/{presentation_id}", include_in_schema=False)
     def verifier_page(presentation_id: str) -> FileResponse:

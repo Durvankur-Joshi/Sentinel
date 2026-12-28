@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel — Operator console</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <!-- ethers v6, pinned exact version, MIT licence, read/write to Sepolia through MetaMask -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.15.0/dist/ethers.umd.min.js" defer></script>
+  <script src="/static/chain.js" defer></script>
+  <script src="/static/issue.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <div>
+        <h1>Sentinel</h1>
+        <p>Issuer operator · anchor or revoke on Sepolia</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill pill-neutral">Testnet demo</span>
+      <a class="pill pill-neutral" href="/app">Worker wallet →</a>
+    </div>
+  </header>
+
+  <main class="layout layout-single" aria-live="polite">
+    <div id="issue-error" class="alert alert-error" hidden></div>
+
+    <section class="card" id="config-card">
+      <h3>1 · Chain configuration</h3>
+      <p class="hint">Read from <span class="mono">/api/config/chain</span> (environment values override
+        <span class="mono">sentinel/web/config.json</span>). Change the testnet by editing config only.</p>
+      <dl class="meta-grid" id="config-meta"></dl>
+      <div class="notice notice-warn" id="config-warning" hidden></div>
+      <div class="notice notice-warn">
+        <strong>Only the 32-byte record hash goes on-chain.</strong> Never names, colleges, disclosures,
+        salts, logs or summaries. Sepolia is a testnet demo of the mechanism, not production-grade trust.
+      </div>
+    </section>
+
+    <section class="card" id="record-card">
+      <h3>2 · Choose a record</h3>
+      <p class="hint">Paste a record id (from the worker wallet) or open this page from
+        <span class="mono">/issue?record=r_…</span>.</p>
+      <div class="row">
+        <label for="record-id">Record id</label>
+        <input id="record-id" type="text" size="22" placeholder="r_…" autocomplete="off">
+        <button id="load-record" class="btn" type="button">Load record</button>
+      </div>
+      <div id="record-detail" class="sub-result" hidden>
+        <dl class="meta-grid" id="record-meta"></dl>
+        <div class="notice" id="record-state"></div>
+      </div>
+    </section>
+
+    <section class="card" id="wallet-card">
+      <h3>3 · Connect the operator wallet</h3>
+      <p class="hint">Use the throwaway MetaMask account for this project (never a wallet with real
+        funds) and switch it to Sepolia. The operator wallet must be an allowed issuer in the registry.</p>
+      <div class="row">
+        <button id="connect-wallet" class="btn" type="button">Connect MetaMask</button>
+      </div>
+      <div id="wallet-missing" class="notice notice-warn" hidden></div>
+      <dl class="meta-grid" id="wallet-meta" hidden></dl>
+    </section>
+
+    <section class="card" id="actions-card" hidden>
+      <h3>4 · Anchor or revoke on Sepolia</h3>
+      <p class="hint">MetaMask asks you to approve the transaction. The backend then reads the receipt
+        from the RPC and checks the <span class="mono">Anchored</span> event for this exact hash before
+        saving anything.</p>
+      <div class="row">
+        <button id="anchor-btn" class="btn" type="button">Anchor on Sepolia</button>
+        <span id="anchor-hint" class="muted"></span>
+      </div>
+      <div class="row">
+        <label for="revoke-reason">Revoke reason</label>
+        <input id="revoke-reason" type="text" size="32" placeholder="e.g. issued in error">
+        <button id="revoke-btn" class="btn btn-danger" type="button">Revoke</button>
+      </div>
+      <div id="tx-status" class="notice" hidden></div>
+      <div id="tx-links" class="sub-result" hidden></div>
+    </section>
+  </main>
+</body>
+</html>
