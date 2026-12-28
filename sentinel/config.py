@@ -37,8 +37,11 @@ class Settings(BaseSettings):
     sentinel_db: str = "data/sentinel.db"
     sentinel_keys_dir: str = "keys"
 
-    # Validation.
+    # Validation / Evidence Agent.
     agent_max_calls: int = 8
+    # [ASSUMPTION] the spec asks for a token ceiling without a value; this
+    # counts an estimated 4 characters per token over the agent's messages.
+    agent_token_ceiling: int = 30000
     rules_version: str = "2026.12-a"
 
     # Issuer identity (spec 7.2).
