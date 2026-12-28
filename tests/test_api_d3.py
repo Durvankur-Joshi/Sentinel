@@ -115,6 +115,8 @@ def test_full_record_presentation_verify_revoke_flow(api: ApiHarness) -> None:
         "name",
         "skills",
         "stats",
+        "summary_en",
+        "summary_hi|mr",
     ]
     assert len(record["record_hash"]) == 64
     assert record["anchor"] == {
@@ -182,7 +184,7 @@ def test_full_record_presentation_verify_revoke_flow(api: ApiHarness) -> None:
     )
     assert report.valid is True
     assert set(report.revealed) == {"skills"}
-    assert report.hidden_digest_count == 8
+    assert report.hidden_digest_count == 10
     assert report.audience == "employer:acme-demo"
 
     # Edited copy fails.

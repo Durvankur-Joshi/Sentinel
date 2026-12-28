@@ -68,6 +68,7 @@ from sentinel.review import (
     list_review_queue,
 )
 from sentinel.rules import RULE_TITLES
+from sentinel.summary import Language, summary_for_language
 from sentinel.validation import (
     ValidationRequestError,
     findings_for_validation,
@@ -347,6 +348,8 @@ def _validation_payload(db: Session, validation: Validation) -> dict[str, Any]:
         "artifact_excerpts": result.get("artifact_excerpts", []),
         "agent_log": result.get("agent_log", []),
         "llm": result.get("llm"),
+        "llm_skipped": result.get("llm_skipped"),
+        "agent": result.get("agent"),
         "reviewed": bool(result.get("reviewed", False)),
         "review": result.get("review"),
         "review_item": review_item,
@@ -372,6 +375,9 @@ def create_app(
     app.state.issuer_key = None
     app.state.holder_key = None
     app.state.rpc_client = None
+    app.state.summary_client = None
+    app.state.llm_client = None
+    app.state.agent_client = None
 
     @app.exception_handler(ApiError)
     async def _handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
@@ -479,6 +485,9 @@ def create_app(
                 db,
                 payload.consent_id,
                 rules_version=app.state.settings.rules_version,
+                settings=app.state.settings,
+                llm_client=app.state.llm_client,
+                agent_client=app.state.agent_client,
             )
         except ValidationRequestError as exc:
             status = {"consent_not_found": 404, "consent_inactive": 409}.get(exc.code, 422)
@@ -571,6 +580,7 @@ def create_app(
                 issuer_key=_issuer_key_for(request.app),
                 holder_key=_holder_key_for(request.app),
                 settings=app.state.settings,
+                summary_client=request.app.state.summary_client,
             )
         except IssuerError as exc:
             _raise_issuer_error(exc)
@@ -684,6 +694,34 @@ def create_app(
         buffer = io.BytesIO()
         image.save(buffer)
         return Response(content=buffer.getvalue(), media_type="image/svg+xml")
+
+    @app.get("/api/summary/{record_id}")
+    def get_summary(
+        record_id: str,
+        db: Annotated[Session, Depends(get_db)],
+        lang: Annotated[Language, Query()] = "en",
+    ) -> dict[str, Any]:
+        """Summary and fixed limitations for one record in en, hi or mr."""
+        record = db.get(Record, record_id)
+        if record is None:
+            raise ApiError(
+                404, "record_not_found", f"record {record_id!r} does not exist"
+            )
+        fields: dict[str, Any] = (record.salts_json or {}).get("fields", {})
+        summary, limitations, available = summary_for_language(fields, lang)
+        if summary is None:
+            raise ApiError(
+                404,
+                "summary_not_found",
+                f"record {record_id} has no {lang} summary",
+            )
+        return {
+            "record_id": record.id,
+            "lang": lang,
+            "summary": summary,
+            "limitations": limitations,
+            "available": available,
+        }
 
     @app.post("/api/records/{record_id}/anchor")
     def post_anchor(

@@ -188,6 +188,9 @@ def validation_for_persona(
     now: Any = None,
     ttl_days: int = 7,
     rules_version: str | None = None,
+    settings: Any = None,
+    llm_client: Any = None,
+    agent_client: Any = None,
 ) -> Validation:
     """Ingest a persona batch, consent to its sessions and run the validation path."""
     batch = ingest_persona(session, signer, persona, seed)
@@ -204,4 +207,12 @@ def validation_for_persona(
         ttl_days=ttl_days,
         now=consent_now,
     )
-    return run_validation(session, consent.id, rules_version=rules_version, now=now)
+    return run_validation(
+        session,
+        consent.id,
+        rules_version=rules_version,
+        now=now,
+        settings=settings,
+        llm_client=llm_client,
+        agent_client=agent_client,
+    )

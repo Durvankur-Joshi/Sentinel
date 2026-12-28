@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from sentinel.config import get_settings
+from sentinel.config import Settings, get_settings
 from sentinel.features import session_summaries_for_user
 from sentinel.generator.mock_signer import MockRingsSigner
 from sentinel.models import AuditLog, Consent, Event, Finding, ReviewItem, Validation
@@ -22,6 +22,7 @@ from sentinel.validation import (
     findings_for_validation,
     run_validation,
 )
+from tests.fakes import AgentResponse, FakeClient, FakeFunctionCall
 from tests.helpers import (
     consent_for_user,
     ingest_persona,
@@ -83,6 +84,8 @@ def test_genuine_persona_is_verified_with_full_result(
         "rules",
         "artifact_excerpts",
         "llm",
+        "llm_skipped",
+        "agent",
         "agent_log",
     }
     assert result["routed_status"] == "verified"
@@ -92,7 +95,37 @@ def test_genuine_persona_is_verified_with_full_result(
     assert result["reviewed"] is False
     assert result["review"] is None
     assert result["llm"] is None
-    assert result["agent_log"] == []
+    assert result["llm_skipped"] == "no_api_key"
+    assert result["agent"]["mode"] == "fallback"
+    assert result["agent"]["fallback_used"] is True
+    assert [entry["name"] for entry in result["agent_log"]] == [
+        "list_consented_sessions",
+        "run_rule",
+        "run_rule",
+        "run_rule",
+        "run_rule",
+        "run_rule",
+        "run_rule",
+        "run_rule",
+        "run_rule",
+        "finalize",
+    ]
+    assert [entry["args"]["rule_id"] for entry in result["agent_log"][1:9]] == [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R7",
+        "R8",
+    ]
+    assert all(
+        set(entry) == {"name", "args", "result_size", "phase", "error"}
+        and entry["phase"] == "fallback"
+        and isinstance(entry["result_size"], int)
+        for entry in result["agent_log"]
+    )
     assert result["score"] == {
         "rule_deduction_bp": 1500,
         "llm_deduction_bp": 0,
@@ -187,7 +220,12 @@ def test_genuine_persona_is_verified_with_full_result(
         == []
     )
     actions = session.scalars(select(AuditLog.action).order_by(AuditLog.id)).all()
-    assert actions == ["ingest.verified", "consent.created", "validation.completed"]
+    assert actions == [
+        "ingest.verified",
+        "consent.created",
+        "validation.checking",
+        "validation.completed",
+    ]
     completed = session.scalars(
         select(AuditLog).where(AuditLog.action == "validation.completed")
     ).one()
@@ -232,7 +270,10 @@ def test_padded_persona_needs_review_and_is_queued(
     assert result["reviewed"] is False
     assert result["review"] is None
     assert result["llm"] is None
-    assert result["agent_log"] == []
+    # Padded triggers the LLM reviewer (R6), but no API key is configured here.
+    assert result["llm_skipped"] == "no_api_key"
+    assert result["agent_log"]
+    assert result["agent"]["mode"] == "fallback"
 
     rules = {rule["rule_id"]: rule for rule in result["rules"]}
     triggered = [rule_id for rule_id, rule in rules.items() if rule["triggered"]]
@@ -273,6 +314,7 @@ def test_padded_persona_needs_review_and_is_queued(
     assert actions == [
         "ingest.verified",
         "consent.created",
+        "validation.checking",
         "review.queued",
         "validation.completed",
     ]
@@ -341,8 +383,15 @@ def test_scripted_fake_persona_is_flagged_without_review(
         == []
     )
     assert list_review_queue(session, now=NOW) == []
+    assert result["llm"] is None
+    assert result["llm_skipped"] == "not_triggered"
     actions = session.scalars(select(AuditLog.action).order_by(AuditLog.id)).all()
-    assert actions == ["ingest.verified", "consent.created", "validation.completed"]
+    assert actions == [
+        "ingest.verified",
+        "consent.created",
+        "validation.checking",
+        "validation.completed",
+    ]
 
 
 def test_three_personas_in_one_database(
@@ -503,6 +552,46 @@ def test_rules_version_is_recorded_and_result_is_deterministic(
     assert rerun.status == validation.status
     assert rerun.score_bp == validation.score_bp
     assert rerun.result == validation.result
+
+
+def test_agent_finalize_hint_is_stored_but_never_trusted(
+    session: Session, signer: MockRingsSigner
+) -> None:
+    """A Gemini-mode agent that finalizes "verified" cannot change the routed status."""
+    settings = Settings(_env_file=None, gemini_api_key="")
+    client = FakeClient(
+        responses=[
+            AgentResponse(
+                [FakeFunctionCall("finalize", {"status_hint": "verified", "notes": "trust me"})]
+            )
+        ]
+    )
+    validation = validation_for_persona(
+        session,
+        signer,
+        "padded",
+        7,
+        consent_now=T0,
+        now=NOW,
+        settings=settings,
+        agent_client=client,
+    )
+    assert validation.status == "needs_review"
+    assert validation.score_bp == 4000
+    result = validation.result
+    assert result is not None
+    assert result["agent"]["mode"] == "gemini"
+    assert result["agent"]["status_hint"] == "verified"
+    assert result["agent"]["notes"] == "trust me"
+    # The router recomputed the decision from findings; no review skip happened.
+    assert result["routed_status"] == "needs_review"
+    assert result["llm"] is None
+    assert result["llm_skipped"] == "no_api_key"
+    completed = session.scalars(
+        select(AuditLog).where(AuditLog.action == "validation.completed")
+    ).one()
+    assert completed.detail["status"] == "needs_review"
+    assert completed.detail["score_bp"] == 4000
 
 
 def test_validation_repairs_missing_features_before_running_rules(

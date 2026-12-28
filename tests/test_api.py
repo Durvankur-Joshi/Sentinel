@@ -386,7 +386,9 @@ def test_evidence_run_for_all_three_personas(api: ApiHarness) -> None:
     assert payload["reviewed"] is False
     assert payload["review"] is None
     assert payload["llm"] is None
-    assert payload["agent_log"] == []
+    assert payload["llm_skipped"] == "no_api_key"
+    assert payload["agent_log"]
+    assert payload["agent"]["mode"] == "fallback"
     assert payload["review_item"]["item_id"] == created["padded"]["review_item_id"]
     assert payload["review_item"]["state"] == "pending"
     assert payload["review_item"]["note"] is None

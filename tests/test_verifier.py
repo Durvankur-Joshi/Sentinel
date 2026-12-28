@@ -85,7 +85,7 @@ def test_valid_presentation_passes_all_steps(
     assert report.audience == "employer:acme-demo"
     assert set(report.revealed) == {"name", "skills"}
     assert report.revealed["name"] == record.salts_json["fields"]["name"][2]
-    assert report.hidden_digest_count == len(record.payload["_sd"]) - 2 == 7
+    assert report.hidden_digest_count == len(record.payload["_sd"]) - 2 == 9
     assert "does not prove skill or authorship" in report.note
     kid = body["record"]["payload"]["kid"]
     assert _step(report, "issuer_key").detail == f"issuer key '{kid}' found"
@@ -316,7 +316,7 @@ def test_presentation_with_no_disclosures_still_verifies(
     report = verify_presentation(body, issuer_keys=issuer_keys, now=NOW)
     assert report.valid is True
     assert report.revealed == {}
-    assert report.hidden_digest_count == 9
+    assert report.hidden_digest_count == 11
 
 
 def test_now_must_be_timezone_aware(

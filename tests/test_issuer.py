@@ -132,16 +132,24 @@ def test_build_record_produces_spec_payload_and_signature(
     assert payload["cnf"] == public_jwk(holder_key.public_key())
     assert _no_floats(payload)
 
-    # _sd = digests of the five hideable fields plus decoys, sorted and unique.
+    # _sd = digests of the seven hideable fields plus decoys, sorted and unique.
     fields = record.salts_json["fields"]
-    expected_fields = {"name", "college", "skills", "stats", "limitations"}
+    expected_fields = {
+        "name",
+        "college",
+        "skills",
+        "stats",
+        "summary_en",
+        "summary_hi|mr",
+        "limitations",
+    }
     assert set(fields) == set(HIDEABLE_FIELDS) == expected_fields
     field_digests = {digest_of(fields[name]) for name in HIDEABLE_FIELDS}
     sd = payload["_sd"]
     assert sd == sorted(set(sd))
-    assert len(sd) == len(HIDEABLE_FIELDS) + DECOY_COUNT == 9
+    assert len(sd) == len(HIDEABLE_FIELDS) + DECOY_COUNT == 11
     assert field_digests.issubset(set(sd))
-    assert len(field_digests & set(sd)) == 5
+    assert len(field_digests & set(sd)) == 7
 
     # Salted triples carry the real values but never the signed payload itself.
     user = session.get(User, "u_demo_genuine")
@@ -150,6 +158,9 @@ def test_build_record_produces_spec_payload_and_signature(
     assert fields["college"][1:] == ["college", user.college]
     assert fields["limitations"][1:] == ["limitations", LIMITATIONS_TEXT]
     assert isinstance(fields["stats"][2]["sessions"], int)
+    assert isinstance(fields["summary_en"][2], str) and fields["summary_en"][2]
+    assert set(fields["summary_hi|mr"][2]) == {"hi", "mr"}
+    assert all(isinstance(text, str) and text for text in fields["summary_hi|mr"][2].values())
     assert all(len(fields[name]) == 3 and isinstance(fields[name][0], str) for name in fields)
     assert "Smita" not in str(canon(payload))
 

@@ -99,7 +99,7 @@ def test_presentation_shape_selective_disclosure_and_binding_signature(
     assert disclosures == [fields["name"], fields["skills"]]
     # Hidden fields never appear in the presentation body.
     serialized = canon(body)
-    for hidden in ("college", "stats", "limitations"):
+    for hidden in ("college", "stats", "summary_en", "summary_hi|mr", "limitations"):
         assert fields[hidden][0].encode() not in serialized
         assert canon(fields[hidden]) not in serialized
         if isinstance(fields[hidden][2], str):

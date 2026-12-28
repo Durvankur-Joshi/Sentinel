@@ -35,6 +35,13 @@ from sentinel.crypto import (
 )
 from sentinel.db import utc_now_iso, write_audit
 from sentinel.models import Consent, LogBatch, Record, Revocation, User, Validation
+from sentinel.summary import (
+    LIMITATIONS_TEXT,
+    SUMMARY_FIELDS,
+    build_fact_sheet,
+    generate_summaries,
+    summary_disclosure_values,
+)
 from sentinel.validation import events_for_consent
 
 SCHEMA = "sentinel/1"
@@ -42,17 +49,19 @@ RECORD_TTL_DAYS = 90  # [ASSUMPTION] the spec gives no record lifetime; 90 days
 MIN_DECOYS = 3
 MAX_DECOYS = 5
 DECOY_COUNT = 4  # inside the spec's 3-to-5 window
-HIDEABLE_FIELDS = ("name", "college", "skills", "stats", "limitations")
+HIDEABLE_FIELDS = (
+    "name",
+    "college",
+    "skills",
+    "stats",
+    *SUMMARY_FIELDS,
+    "limitations",
+)
 STATUSES_ISSUABLE = ("verified",)
 
-# Fixed "does not prove" text (spec section 16, shortened); every record
-# carries the same words so nobody can quietly soften them.
-LIMITATIONS_TEXT = (
-    "A signature and an anchor prove integrity, issuer and time - not skill or "
-    "authorship. Evidence is only as trustworthy as the log source; the source "
-    "signer is simulated. Thresholds were tuned on synthetic data. The LLM "
-    "reviewer only escalates; humans make hard calls."
-)
+# Fixed "does not prove" text from spec 6.5 lives in `sentinel.summary`;
+# every record carries the same EN words in the signed field so nobody can
+# quietly soften them. Localized fixed texts are served by the summary API.
 
 
 class IssuerError(ValueError):
@@ -145,6 +154,7 @@ def build_record(
     holder_key: ec.EllipticCurvePrivateKey,
     settings: Settings,
     now: datetime | None = None,
+    summary_client: Any | None = None,
 ) -> Record:
     """Issue a signed record from a verified validation. Caller owns the transaction.
 
@@ -172,12 +182,14 @@ def build_record(
     result: dict[str, Any] = validation.result or {}
     sessions: list[dict[str, Any]] = result.get("sessions", [])
 
+    summary_facts = build_fact_sheet(sessions)
+    bundle = generate_summaries(summary_facts, settings, client=summary_client)
     facts: dict[str, Any] = {
         "name": user.display_name,
         "college": user.college or "",
         "skills": build_skills(sessions),
         "stats": build_stats(sessions),
-        "limitations": LIMITATIONS_TEXT,
+        **summary_disclosure_values(bundle),
     }
     fields, sd = _build_disclosures(facts)
 

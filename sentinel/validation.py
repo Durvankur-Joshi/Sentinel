@@ -21,15 +21,19 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sentinel.config import get_settings
+from sentinel.agent import run_evidence_agent
+from sentinel.config import Settings, get_settings
 from sentinel.consent import consent_inactive_reason
 from sentinel.db import utc_now_iso, write_audit
 from sentinel.features import ensure_event_features, format_ts
+from sentinel.llm_review import LLMReviewOutcome, run_llm_review
 from sentinel.models import Consent, Event, Finding, ReviewItem, Validation
 from sentinel.models import LogBatch as LogBatchRow
+from sentinel.orchestrator import OrchestratorState, record_state
 from sentinel.router import RouterDecision, route_status
 from sentinel.rules import RULE_TITLES, RuleContext, RuleEvent, RuleFinding, run_rules
 from sentinel.scoring import ScoreBreakdown, score_findings
+from sentinel.tools import ToolBox
 
 ARTIFACT_EXCERPT_CHARS = 500
 
@@ -237,8 +241,16 @@ def run_validation(
     *,
     rules_version: str | None = None,
     now: datetime | None = None,
+    settings: Settings | None = None,
+    llm_client: Any | None = None,
+    agent_client: Any | None = None,
 ) -> Validation:
     """Validate one consent end to end and store the result. Caller owns the transaction.
+
+    The code runs all rules, wraps them with the Evidence Agent and LLM
+    Reviewer, then recomputes score and status from every finding. Tests and
+    offline runs inject fake clients or use the deterministic fallback; no
+    network call happens without an injected client or `GEMINI_API_KEY`.
 
     Raises ValidationRequestError with code `consent_not_found`,
     `consent_inactive` or `no_events`.
@@ -258,21 +270,87 @@ def run_validation(
         raise ValidationRequestError(
             "no_events", f"consent {consent_id} covers no verified events"
         )
+    active_settings = settings or get_settings()
     context = RuleContext.from_rows(rows)
     rule_results = run_rules(context)
-    findings = [finding for result in rule_results for finding in result.findings]
-    breakdown: ScoreBreakdown = score_findings(findings)
+    rule_findings = [finding for result in rule_results for finding in result.findings]
+    initial_breakdown: ScoreBreakdown = score_findings(rule_findings)
     # Only verified batches store events, so integrity is known to hold here.
+    initial_decision: RouterDecision = route_status(
+        integrity_ok=True,
+        score_bp=initial_breakdown.score_bp,
+        max_finding_bp=initial_breakdown.max_finding_bp,
+        total_deduction_bp=initial_breakdown.total_deduction_bp,
+    )
+
+    timestamp = utc_now_iso(current)
+    version = rules_version or active_settings.rules_version
+    validation_id = "v_" + secrets.token_hex(6)
+    record_state(
+        session,
+        actor="orchestrator",
+        state=OrchestratorState.CHECKING,
+        ref=validation_id,
+        detail={
+            "consent_id": consent.id,
+            "user_id": consent.user_id,
+            "rules_version": version,
+            "sessions": len(context.sessions()),
+        },
+        ts=timestamp,
+    )
+
+    llm_state: dict[str, LLMReviewOutcome | None] = {"outcome": None}
+
+    def ensure_llm_review(session_ids: list[str] | None = None) -> dict[str, Any]:
+        outcome = llm_state["outcome"]
+        if outcome is None:
+            outcome = run_llm_review(
+                session,
+                context=context,
+                findings=rule_findings,
+                score_bp=initial_breakdown.score_bp,
+                routed_status=initial_decision.status,
+                settings=active_settings,
+                validation_id=validation_id,
+                now=current,
+                client=llm_client,
+                session_ids=session_ids,
+            )
+            llm_state["outcome"] = outcome
+        return outcome.tool_payload()
+
+    toolbox = ToolBox(
+        consent=consent,
+        context=context,
+        rule_results=rule_results,
+        max_calls=active_settings.agent_max_calls,
+        llm_callback=ensure_llm_review,
+    )
+    agent_run = run_evidence_agent(
+        toolbox,
+        settings=active_settings,
+        rule_results=rule_results,
+        client=agent_client,
+    )
+    outcome = llm_state["outcome"]
+    if outcome is None:
+        ensure_llm_review(None)
+        outcome = llm_state["outcome"]
+    if outcome is None:  # pragma: no cover - ensure_llm_review always sets it
+        outcome = LLMReviewOutcome(triggered=False, used=False, skipped_reason="not_triggered")
+
+    llm_findings = outcome.as_rule_findings()
+    all_findings = [*rule_findings, *llm_findings]
+    breakdown: ScoreBreakdown = score_findings(all_findings)
     decision: RouterDecision = route_status(
         integrity_ok=True,
         score_bp=breakdown.score_bp,
         max_finding_bp=breakdown.max_finding_bp,
         total_deduction_bp=breakdown.total_deduction_bp,
+        force_review=outcome.forced_review,
     )
 
-    timestamp = utc_now_iso(current)
-    version = rules_version or get_settings().rules_version
-    validation_id = "v_" + secrets.token_hex(6)
     result_payload: dict[str, Any] = {
         "routed_status": decision.status,
         "route_reasons": decision.reasons,
@@ -282,9 +360,11 @@ def run_validation(
         "review": None,
         "sessions": _sessions_payload(context),
         "rules": _rules_payload(rule_results),
-        "artifact_excerpts": _excerpts_payload(context, findings),
-        "llm": None,
-        "agent_log": [],
+        "artifact_excerpts": _excerpts_payload(context, all_findings),
+        "llm": outcome.result_payload(),
+        "llm_skipped": None if outcome.used else outcome.skipped_reason,
+        "agent_log": [entry.model_dump(mode="json") for entry in agent_run.log],
+        "agent": agent_run.metadata(),
     }
     validation = Validation(
         id=validation_id,
@@ -292,14 +372,14 @@ def run_validation(
         status=decision.status,
         score_bp=breakdown.score_bp,
         rules_version=version,
-        llm_used=False,
+        llm_used=outcome.used,
         result=result_payload,
         created_at=timestamp,
     )
     session.add(validation)
     session.flush()
 
-    for finding in findings:
+    for finding in all_findings:
         session.add(
             Finding(
                 validation_id=validation.id,
@@ -338,10 +418,16 @@ def run_validation(
             ts=timestamp,
         )
 
-    write_audit(
+    route_state = {
+        "verified": OrchestratorState.VERIFIED,
+        "needs_review": OrchestratorState.NEEDS_REVIEW,
+        "flagged": OrchestratorState.FLAGGED,
+        "unverifiable": OrchestratorState.UNVERIFIABLE,
+    }[decision.status]
+    record_state(
         session,
         actor="validator",
-        action="validation.completed",
+        state=route_state,
         ref=validation.id,
         detail={
             "consent_id": consent.id,
@@ -351,7 +437,7 @@ def run_validation(
             "rules_version": version,
             "findings": [
                 {"rule_id": finding.rule_id, "weight_bp": finding.weight_bp}
-                for finding in findings
+                for finding in all_findings
             ],
             "review_item_id": review_item_id,
         },
