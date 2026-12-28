@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel — Verify a record</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/canon.js" defer></script>
+  <script src="/static/verify.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <div>
+        <h1>Sentinel</h1>
+        <p>Verify a skill record · runs in your browser</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill pill-neutral">No wallet needed</span>
+      <a class="pill pill-neutral" href="/app">Worker wallet →</a>
+    </div>
+  </header>
+
+  <main class="layout layout-single" id="verify-root" aria-live="polite">
+    <div id="verify-loading" class="card">
+      <h3>Checking this presentation…</h3>
+      <p class="hint">Downloading the presentation, the issuer's public key and the revocation list.
+        All signature checks run on this page.</p>
+    </div>
+
+    <div id="verify-missing" class="card" hidden>
+      <h3>Nothing to verify</h3>
+      <p id="verify-missing-text"></p>
+    </div>
+
+    <div id="verify-app" hidden>
+      <!-- Block 1: verdict banner -->
+      <section id="verdict" class="verdict" aria-live="assertive">
+        <div class="verdict-mark" id="verdict-mark" aria-hidden="true"></div>
+        <div>
+          <p class="eyebrow" id="verdict-eyebrow">Verdict</p>
+          <h2 id="verdict-title"></h2>
+          <p id="verdict-detail"></p>
+        </div>
+      </section>
+
+      <div id="verify-error" class="alert alert-error" hidden></div>
+
+      <!-- Block 2: what was shared -->
+      <section class="card" id="shared-block">
+        <h3>What was shared with you</h3>
+        <p class="hint" id="shared-audience"></p>
+        <dl class="meta-grid" id="shared-meta"></dl>
+        <div id="revealed-fields"></div>
+        <p class="hidden-count" id="hidden-count"></p>
+        <details class="details-block" id="checks-block">
+          <summary>All checks run in your browser</summary>
+          <ul class="check-list" id="check-list"></ul>
+        </details>
+      </section>
+
+      <!-- Block 3: what this proves and does not prove -->
+      <section class="card" id="meaning-block">
+        <h3>What this proves — and what it does not</h3>
+        <div class="proves-grid">
+          <div class="proves-col proves-yes">
+            <h4>What it proves</h4>
+            <ul id="proves-list"></ul>
+          </div>
+          <div class="proves-col proves-no">
+            <h4>What it does not prove</h4>
+            <ul id="does-not-prove-list"></ul>
+          </div>
+        </div>
+        <div class="notice notice-warn" id="chain-row">
+          <strong>On-chain anchor:</strong> not checked on this page yet. The Sepolia registry
+          check arrives in the next phase; until then this page verifies signatures, selective
+          disclosure and holder binding only.
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

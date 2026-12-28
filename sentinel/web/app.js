@@ -1,0 +1,388 @@
+/* Sentinel worker wallet (/app) — vanilla JS, no build step.
+ * All server data is untrusted text: it enters the page only through
+ * textContent / DOM nodes created here, never through innerHTML. */
+
+"use strict";
+
+const state = {
+  userId: null,
+  displayName: null,
+  consentId: null,
+  validationId: null,
+  validationStatus: null,
+  validationDetail: null,
+  record: null,
+  presentation: null,
+  hideable: [],
+};
+
+/* ---------- DOM helpers (same pattern as review.js) ---------- */
+
+function appendChildren(node, children) {
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) continue;
+    if (Array.isArray(child)) appendChildren(node, child);
+    else if (child instanceof Node) node.appendChild(child);
+    else node.appendChild(document.createTextNode(String(child)));
+  }
+}
+
+function h(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key === "title") node.title = value;
+    else if (key.startsWith("on") && typeof value === "function") {
+      node.addEventListener(key.slice(2), value);
+    } else if (value === true) node.setAttribute(key, "");
+    else node.setAttribute(key, String(value));
+  }
+  appendChildren(node, children);
+  return node;
+}
+
+const $ = (id) => document.getElementById(id);
+
+function showError(message, target) {
+  const box = target || $("flow-error");
+  box.textContent = message;
+  box.hidden = false;
+}
+
+function clearError(target) {
+  const box = target || $("flow-error");
+  box.textContent = "";
+  box.hidden = true;
+}
+
+async function api(path, options) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const detail = body && body.error ? `${body.error.code}: ${body.error.message}` : response.status;
+    const error = new Error(detail);
+    error.code = body && body.error ? body.error.code : null;
+    throw error;
+  }
+  return body;
+}
+
+function pct(bp) {
+  const value = Number(bp);
+  if (!Number.isFinite(value)) return "—";
+  return `${Math.floor(value / 100)}.${String(value % 100).padStart(2, "0")}%`;
+}
+
+function toggle(sectionId, visible) {
+  $(sectionId).hidden = !visible;
+}
+
+/* ---------- step 1: load logs ---------- */
+
+async function loadLogs() {
+  clearError();
+  const persona = $("persona").value;
+  try {
+    const result = await api(`/api/demo/ingest/${persona}`, { method: "POST" });
+    state.userId = result.user_id;
+    state.displayName = null;
+    const box = $("load-result");
+    box.textContent = "";
+    box.hidden = false;
+    box.append(
+      h("p", {}, `Loaded batch `, h("strong", { text: result.batch_id }),
+        ` (${result.event_count} events) — integrity `,
+        h("strong", { text: result.status }), "."),
+      h("p", { class: "muted mono", text: `user ${result.user_id} · seed ${result.seed}` })
+    );
+    await loadSessions();
+  } catch (error) {
+    showError(`Could not load logs — ${error.message}`);
+  }
+}
+
+/* ---------- step 2: sessions + consent ---------- */
+
+async function loadSessions() {
+  try {
+    const data = await api(`/api/users/${state.userId}/sessions`);
+    state.displayName = data.display_name;
+    const list = $("session-list");
+    list.textContent = "";
+    for (const session of data.sessions) {
+      const label = h("label", { class: "session-pick" },
+        h("input", { type: "checkbox", checked: true, dataset: { id: session.session_id } }),
+        h("span", { class: "mono", text: session.session_id }),
+        h("span", { text: ` ${session.events} events · ${session.completed} completed · success ${pct(session.success_bp)} · ${Math.round(session.span_s / 60)} min` })
+      );
+      list.appendChild(label);
+    }
+    toggle("step-consent", true);
+    toggle("step-run", false);
+    toggle("step-issue", false);
+    toggle("step-share", false);
+    toggle("step-card", false);
+  } catch (error) {
+    showError(`Could not list sessions — ${error.message}`);
+  }
+}
+
+function pickedSessions() {
+  return Array.from(document.querySelectorAll("#session-list input:checked"))
+    .map((node) => node.dataset.id);
+}
+
+async function giveConsent() {
+  clearError();
+  const sessionIds = pickedSessions();
+  if (!sessionIds.length) {
+    showError("Tick at least one session to consent to.");
+    return;
+  }
+  try {
+    const consent = await api("/api/consents", {
+      method: "POST",
+      body: JSON.stringify({
+        user_id: state.userId,
+        session_ids: sessionIds,
+        purpose: $("purpose").value,
+        ttl_days: Number($("ttl-days").value),
+      }),
+    });
+    state.consentId = consent.consent_id;
+    const box = $("consent-result");
+    box.textContent = "";
+    box.hidden = false;
+    box.append(
+      h("p", {}, "Consent recorded: ", h("strong", { text: consent.consent_id }), "."),
+      h("p", { class: "muted", text: `valid until ${consent.expires_at} · purpose: ${consent.purpose}` })
+    );
+    toggle("step-run", true);
+  } catch (error) {
+    showError(`Consent refused — ${error.message}`);
+  }
+}
+
+/* ---------- step 3: run validation ---------- */
+
+async function runValidation() {
+  clearError();
+  try {
+    const run = await api("/api/evidence/run", {
+      method: "POST",
+      body: JSON.stringify({ consent_id: state.consentId }),
+    });
+    state.validationId = run.validation_id;
+    state.validationStatus = run.status;
+    const badge = $("run-status");
+    badge.textContent = run.status;
+    badge.className = `badge badge-${run.status}`;
+    const box = $("run-result");
+    box.textContent = "";
+    box.hidden = false;
+    box.append(
+      h("p", {}, `Validation `, h("strong", { text: run.validation_id }), " — score ",
+        h("strong", { text: pct(run.score_bp) }), ` (${run.score_bp} bp).`)
+    );
+    if (run.review_item_id) {
+      box.append(h("p", {}, "This case needs a human decision. It is now in the ",
+        h("a", { href: "/review", text: "review console" }), "."));
+    }
+    await showValidationDetail();
+    toggle("step-issue", run.status === "verified");
+    toggle("step-share", false);
+    toggle("step-card", false);
+    toggle("run-agent", true);
+  } catch (error) {
+    showError(`Validation refused — ${error.message}`);
+  }
+}
+
+async function showValidationDetail() {
+  try {
+    const detail = await api(`/api/validations/${state.validationId}`);
+    state.validationDetail = detail;
+    const log = $("agent-log");
+    log.textContent = "";
+    if (Array.isArray(detail.agent_log) && detail.agent_log.length) {
+      for (const entry of detail.agent_log) log.appendChild(h("li", { text: String(entry) }));
+    } else {
+      log.append(
+        h("p", { class: "muted", text: "The deterministic rules R1–R8 ran on your consented sessions and the router decided in code." }),
+        h("p", { class: "muted", text: `Reasons: ${detail.route_reasons.join("; ")}` })
+      );
+      log.append(h("p", { class: "muted", text: "The Evidence Agent and LLM Reviewer (advice only) arrive in D5." }));
+    }
+  } catch (error) {
+    showError(`Could not load validation detail — ${error.message}`);
+  }
+}
+
+/* ---------- step 4: issue record + revoke ---------- */
+
+async function issueRecord() {
+  clearError();
+  try {
+    const record = await api("/api/records", {
+      method: "POST",
+      body: JSON.stringify({ validation_id: state.validationId }),
+    });
+    state.record = record;
+    state.hideable = record.hideable_fields || [];
+    const box = $("record-result");
+    box.textContent = "";
+    box.hidden = false;
+    box.append(
+      h("p", {}, "Record issued: ", h("strong", { text: record.record_id }), "."),
+      h("p", { class: "muted", text: `signed ${record.issued_at} · expires ${record.expires_at}` }),
+      h("p", { class: "muted mono", text: `record_hash ${record.record_hash}` }),
+      h("p", { class: "muted", text: "Anchoring this hash on Sepolia arrives in D4." })
+    );
+    toggle("revoke-box", true);
+    toggle("step-share", true);
+    toggle("step-card", false);
+  } catch (error) {
+    showError(`Record refused — ${error.message}`);
+  }
+}
+
+async function revokeRecord() {
+  clearError();
+  const reason = $("revoke-reason").value.trim();
+  if (!reason) {
+    showError("A reason is required to revoke a record.");
+    return;
+  }
+  try {
+    const done = await api(`/api/records/${state.record.record_id}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
+    const box = $("record-result");
+    box.append(h("p", { class: "alert alert-error", text: `Revoked at ${done.revoked_at} (${done.reason}). Every existing presentation now fails verification.` }));
+    toggle("step-share", false);
+    toggle("step-card", false);
+    toggle("revoke-box", false);
+  } catch (error) {
+    showError(`Revoke refused — ${error.message}`);
+  }
+}
+
+/* ---------- step 5: presentation + card ---------- */
+
+function chosenFields() {
+  const picked = [];
+  const map = { "field-name": "name", "field-college": "college", "field-skills": "skills", "field-stats": "stats", "field-limitations": "limitations" };
+  for (const [id, name] of Object.entries(map)) {
+    if ($(id).checked) picked.push(name);
+  }
+  return picked;
+}
+
+async function createPresentation() {
+  clearError();
+  const fields = chosenFields();
+  if (!fields.length) {
+    showError("Pick at least one field to reveal (limitations is a good default).");
+    return;
+  }
+  try {
+    const presentation = await api("/api/presentations", {
+      method: "POST",
+      body: JSON.stringify({
+        record_id: state.record.record_id,
+        fields,
+        audience: $("audience").value.trim(),
+        ttl_minutes: Number($("ttl-minutes").value),
+      }),
+    });
+    state.presentation = presentation;
+    const box = $("share-result");
+    box.textContent = "";
+    box.hidden = false;
+    const link = `${window.location.origin}${presentation.verify_path}`;
+    const anchor = h("a", { href: presentation.verify_path, class: "mono", text: link });
+    box.append(
+      h("p", {}, "Presentation for ", h("strong", { text: presentation.audience }), ":"),
+      h("p", {}, anchor),
+      h("p", { class: "muted", text: `revealed: ${presentation.fields.join(", ")} · expires ${presentation.expires_at}` }),
+      h("p", { class: "muted", text: "Open it in a private window to see what the employer sees." })
+    );
+    await renderCard(link);
+  } catch (error) {
+    showError(`Presentation refused — ${error.message}`);
+  }
+}
+
+async function renderCard(link) {
+  toggle("step-card", true);
+  const slot = $("share-card");
+  slot.textContent = "";
+  let revealed = {};
+  try {
+    const body = await api(`/api/presentations/${state.presentation.presentation_id}`);
+    for (const disclosure of body.disclosures || []) {
+      if (Array.isArray(disclosure) && disclosure.length === 3) revealed[disclosure[1]] = disclosure[2];
+    }
+  } catch {
+    revealed = {};
+  }
+  const expires = new Date(state.presentation.expires_at + "Z");
+  const card = window.SentinelCard.buildCard({
+    issuer: "sentinel-demo",
+    validationStatus: state.validationStatus,
+    revealed,
+    audience: state.presentation.audience,
+    expiresLabel: expires.toLocaleString(),
+    recordHash: state.record.record_hash,
+    qrUrl: `/api/presentations/${state.presentation.presentation_id}/qr`,
+  });
+  slot.appendChild(card);
+  const copy = $("copy-link");
+  copy.onclick = () => navigator.clipboard.writeText(link).then(() => { copy.textContent = "Copied!"; });
+  if (window.htmlToImage && typeof window.htmlToImage.toPng === "function") {
+    const download = $("download-card");
+    download.hidden = false;
+    download.onclick = async () => {
+      try {
+        const dataUrl = await window.htmlToImage.toPng(card);
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = `sentinel-card-${state.presentation.presentation_id}.png`;
+        a.click();
+      } catch {
+        download.hidden = true;
+      }
+    };
+  }
+}
+
+/* ---------- wire up ---------- */
+
+function boot() {
+  $("load-logs").addEventListener("click", loadLogs);
+  $("select-all-sessions").addEventListener("click", () => {
+    document.querySelectorAll("#session-list input").forEach((node) => { node.checked = true; });
+  });
+  $("select-none-sessions").addEventListener("click", () => {
+    document.querySelectorAll("#session-list input").forEach((node) => { node.checked = false; });
+  });
+  $("give-consent").addEventListener("click", giveConsent);
+  $("run-validation").addEventListener("click", runValidation);
+  $("issue-record").addEventListener("click", issueRecord);
+  $("revoke-record").addEventListener("click", revokeRecord);
+  $("create-presentation").addEventListener("click", createPresentation);
+}
+
+document.addEventListener("DOMContentLoaded", boot);

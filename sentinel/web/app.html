@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel — Worker wallet</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/card.js" defer></script>
+  <script src="/static/app.js" defer></script>
+  <!-- html-to-image, pinned exact version, only used for the optional PNG download -->
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js" async></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <div>
+        <h1>Sentinel</h1>
+        <p>Worker wallet · demo</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill pill-neutral">Backend plays the wallet in this prototype</span>
+      <a class="pill pill-neutral" href="/review">Review console →</a>
+    </div>
+  </header>
+
+  <main class="layout layout-single">
+    <section class="panel" id="flow-panel" aria-live="polite">
+      <div id="flow-error" class="alert alert-error" hidden></div>
+
+      <section class="card" id="step-load">
+        <h3>1 · Load your work logs</h3>
+        <p class="hint">Synthetic demo personas (nothing real). Each load adds one signed batch; the
+          server picks the next seed automatically.</p>
+        <div class="row">
+          <label for="persona">Persona</label>
+          <select id="persona">
+            <option value="genuine" selected>genuine — realistic work</option>
+            <option value="padded">padded — inflated volume</option>
+            <option value="scripted_fake">scripted_fake — generated log</option>
+          </select>
+          <button id="load-logs" class="btn" type="button">Load logs</button>
+        </div>
+        <div id="load-result" class="sub-result" hidden></div>
+      </section>
+
+      <section class="card" id="step-consent" hidden>
+        <h3>2 · Choose what the agent may read</h3>
+        <p class="hint">The validation only ever reads the sessions you tick here. This is the consent
+          the whole pipeline is scoped to.</p>
+        <div class="row">
+          <button id="select-all-sessions" class="btn btn-ghost" type="button">Tick all</button>
+          <button id="select-none-sessions" class="btn btn-ghost" type="button">Clear</button>
+        </div>
+        <ul id="session-list" class="plain-list"></ul>
+        <div class="row">
+          <label for="purpose">Purpose</label>
+          <input id="purpose" type="text" value="Share verified skills with an employer" size="40">
+        </div>
+        <div class="row">
+          <label for="ttl-days">Consent expires in (days)</label>
+          <input id="ttl-days" type="number" value="7" min="1" max="365">
+          <button id="give-consent" class="btn" type="button">Give consent</button>
+        </div>
+        <div id="consent-result" class="sub-result" hidden></div>
+      </section>
+
+      <section class="card" id="step-run" hidden>
+        <h3>3 · Run the validation</h3>
+        <p class="hint">Deterministic rules R1–R8 run on exactly the consented sessions. The status
+          below is computed by code; nothing an LLM says can change it.</p>
+        <div class="row">
+          <button id="run-validation" class="btn" type="button">Run validation</button>
+          <span id="run-status" class="badge"></span>
+        </div>
+        <div id="run-result" class="sub-result" hidden></div>
+        <div id="run-agent" class="agent-note" hidden>
+          <h4>What the system did</h4>
+          <div id="agent-log"></div>
+        </div>
+      </section>
+
+      <section class="card" id="step-issue" hidden>
+        <h3>4 · Issue your signed record</h3>
+        <p class="hint">Only a <strong>verified</strong> result can become a record. The issuer signs
+          the visible payload; your name, college, skills and stats are hidden behind salted digests
+          until you choose to reveal them.</p>
+        <div class="row">
+          <button id="issue-record" class="btn" type="button">Issue record</button>
+        </div>
+        <div id="record-result" class="sub-result" hidden></div>
+        <div id="revoke-box" class="row" hidden>
+          <label for="revoke-reason">Revoke (reason required)</label>
+          <input id="revoke-reason" type="text" size="32" placeholder="e.g. applying elsewhere">
+          <button id="revoke-record" class="btn btn-danger" type="button">Revoke record</button>
+        </div>
+      </section>
+
+      <section class="card" id="step-share" hidden>
+        <h3>5 · Share with one employer</h3>
+        <p class="hint">Pick the fields to reveal, name the audience, set how long the link lives.
+          Name and college stay hidden unless you tick them. The presentation is bound to that one
+          audience and expires — a different employer cannot reuse it.</p>
+        <fieldset class="field-toggles">
+          <legend>Reveal fields</legend>
+          <label><input type="checkbox" id="field-name"> name</label>
+          <label><input type="checkbox" id="field-college"> college</label>
+          <label><input type="checkbox" id="field-skills" checked> skills</label>
+          <label><input type="checkbox" id="field-stats" checked> stats</label>
+          <label><input type="checkbox" id="field-limitations" checked> limitations</label>
+        </fieldset>
+        <div class="row">
+          <label for="audience">Audience</label>
+          <input id="audience" type="text" value="employer:acme-demo" size="30">
+        </div>
+        <div class="row">
+          <label for="ttl-minutes">Link expires in (minutes)</label>
+          <input id="ttl-minutes" type="number" value="120" min="1" max="10080">
+          <button id="create-presentation" class="btn" type="button">Create presentation</button>
+        </div>
+        <div id="share-result" class="sub-result" hidden></div>
+      </section>
+
+      <section class="card" id="step-card" hidden>
+        <h3>Share card</h3>
+        <p class="hint">Rendered in your browser. The QR code is generated on the server. Download as
+          PNG needs the html-to-image helper; the link works without it.</p>
+        <div class="row">
+          <button id="copy-link" class="btn btn-ghost" type="button">Copy link</button>
+          <button id="download-card" class="btn btn-ghost" type="button" hidden>Download PNG</button>
+        </div>
+        <div id="share-card" class="share-card-slot"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
