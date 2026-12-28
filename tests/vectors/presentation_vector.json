@@ -1,0 +1,94 @@
+{
+  "description": "One deterministic presentation (spec 8.3) signed by fixed test-only P-256 keys. Used by tests/js/verify_crosscheck.mjs to prove the browser verifier steps match Python byte-for-byte.",
+  "issuer_document": {
+    "issuer": "sentinel-demo",
+    "keys": [
+      {
+        "kid": "gzDcr9xywcLJCBCC",
+        "jwk": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "3lT3to2-YusVyfMx_evGjCEXTaRsVrvjXXLkKWow43s",
+          "y": "cHudz2YhYgXR__WSenI2khCzT_i4CF4tMU-xtcezBLs"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "record_hash": "825a54238aa25a69f81b3110500596f19e68e08349290cc3de55ffb476bb973f",
+    "sdh": "2zJ3faHogZ3J3PnaTQC7R9x9vEDrnhUfXA6hXCnzhZ4",
+    "disclosure_digests": {
+      "skills": "X4_FCxnf3BT0-zAMREZ-kf11gybt0ZgQz-BMEw2_2YY",
+      "name": "X-94JS42GPy5aO-Ni4aVBQbTO1Y_UjW7Jee1KfcDKhc"
+    },
+    "hidden_digest_count": 7,
+    "binding_message_hex": "7b22617564223a22656d706c6f7965723a61636d652d64656d6f222c22657870223a313739363138363430302c22696174223a313739363130303030302c226e6f6e6365223a225a47566d5a326870616d747362573576634846796377222c227265636f72645f6964223a22725f303132333435363738396162222c22736468223a22327a4a336661486f675a334a33506e615451433752397839764544726e6855665841366858436e7a685a34227d"
+  },
+  "body": {
+    "record": {
+      "payload": {
+        "record_id": "r_0123456789ab",
+        "schema": "sentinel/1",
+        "issuer": "sentinel-demo",
+        "kid": "gzDcr9xywcLJCBCC",
+        "issued_at": "2026-12-27T12:00:00Z",
+        "expires_at": "2027-03-27T12:00:00Z",
+        "validation": {
+          "status": "verified",
+          "rules_version": "2026.12-a-vector",
+          "reviewed": false
+        },
+        "evidence_commitment": [
+          "tip-a",
+          "tip-b"
+        ],
+        "cnf": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "DAGnspOFs4USudnXsBXxh9SyLU4Ps_2b11odT6YPLg4",
+          "y": "DCUjCQ1So9ICWlJVkGuV5x3G5CK5WkWGAMvxur_hK8E"
+        },
+        "_sd": [
+          "8GHtnPyoC1HHxSH_IFbnaCMaGXVjIXdfin6qj71zdVU",
+          "DjFcGnX0fBkB4ZgEtaDPq3qr_D_0Aj6eNR0bGcq-W38",
+          "JGCaqv9dM-4oocGXA6So_aGa-emW4toOlj6IBFtAbpQ",
+          "LiEgekMn08z6sz9Og4e6IICaitIvK-0orrq4UsMohZU",
+          "X-94JS42GPy5aO-Ni4aVBQbTO1Y_UjW7Jee1KfcDKhc",
+          "X4_FCxnf3BT0-zAMREZ-kf11gybt0ZgQz-BMEw2_2YY",
+          "Y_aCRoZC9_cifJfcJrBSHEa0Tozs0vdTkFiuES8Pekc",
+          "pHLU36ojCt11pI8NeoTWa_muR1BomORkfIX2Js1df3M",
+          "zQ0OUHrp1GbsAQrNGABwcGvWuT52wTsZTrCAOAGsk7Q"
+        ]
+      },
+      "signature": "1d3tn1JIKeVBdWJAH5RiH-Iw5QZ4JUMDpv6CXEK89E40O5_mdFpBiMMr7U__bc7Sw4t5ie-LqYqvUIqbBRYA4Q"
+    },
+    "disclosures": [
+      [
+        "MDEyMzQ1Njc4OTo7PD0-Pw",
+        "skills",
+        [
+          {
+            "tag": "python",
+            "level": 4,
+            "events": 12,
+            "success_bp": 8333
+          }
+        ]
+      ],
+      [
+        "EBESExQVFhcYGRobHB0eHw",
+        "name",
+        "Asha Vector"
+      ]
+    ],
+    "binding": {
+      "aud": "employer:acme-demo",
+      "nonce": "ZGVmZ2hpamtsbW5vcHFycw",
+      "iat": 1796100000,
+      "exp": 1796186400,
+      "record_id": "r_0123456789ab",
+      "sdh": "2zJ3faHogZ3J3PnaTQC7R9x9vEDrnhUfXA6hXCnzhZ4",
+      "sig": "5UW7waC8tYPDN3zvU_or0LEIyzTxq6qA_hyW9iTrpFicG4qX72YTMklVgf9U2DYocIz6_8wHxYMm4PZYXayJXg"
+    }
+  }
+}
