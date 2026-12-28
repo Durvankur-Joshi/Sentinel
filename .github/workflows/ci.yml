@@ -47,6 +47,8 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Canonical JSON vectors + Python/Node WebCrypto cross-check
         run: PYTHON=python node tests/js/verify_crosscheck.mjs
+      - name: Verifier chain row states
+        run: node tests/js/chain_crosscheck.mjs
 
   hardhat:
     runs-on: ubuntu-latest

@@ -361,7 +361,7 @@ function renderRevealedField(name, value) {
   return block;
 }
 
-function renderProves(payload, binding, recordId) {
+function renderProves(payload, binding, recordId, chainRow) {
   const yes = $("proves-list");
   const no = $("does-not-prove-list");
   yes.textContent = "";
@@ -374,19 +374,110 @@ function renderProves(payload, binding, recordId) {
     `The holder controls the key named in the record and created this presentation for "${binding.aud}".`,
     "The presentation is inside its time window and the live revocation list does not list this record.",
   ];
+  if (chainRow && chainRow.state === "anchored") {
+    yesItems.push(
+      "The 32-byte record hash existed in the public Sepolia registry contract at the shown block time and is not revoked on-chain. Only that hash is on-chain."
+    );
+  }
   for (const text of yesItems) yes.appendChild(h("li", { text }));
 
   const noItems = [
-    "It does not prove that the worker actually has the skill or authored the work.",
+    "It does not prove that the worker actually has the skill or authored the work. A signature and an on-chain anchor prove integrity, issuer and time — not skill or authorship.",
     "It does not prove the logs are authentic: the source log signer is simulated in this prototype.",
     "It does not prove the thresholds are universally fair: they were tuned on synthetic data.",
+    "It does not prove what was hidden: hidden field values are never sent to you, so you cannot check them.",
     "It cannot stop an employer from copying what was shown; it only stops reuse for another audience or after expiry.",
-    "It does not check an on-chain anchor on this page yet (that row arrives in D4).",
+    "Sepolia is a testnet: the anchor demonstrates the mechanism, not production-grade trust.",
   ];
   for (const text of noItems) no.appendChild(h("li", { text }));
 }
 
-async function render(body, result) {
+const CHAIN_TONE_CLASS = {
+  green: "notice-ok",
+  amber: "notice-warn",
+  red: "notice-error",
+};
+
+function renderChainRow(chainRow) {
+  const row = $("chain-row");
+  row.textContent = "";
+  row.className = `notice ${CHAIN_TONE_CLASS[chainRow.tone] || "notice-warn"}`;
+  row.append(
+    h("p", {}, h("strong", { text: `On-chain anchor — ${chainRow.title}.` }), " ", chainRow.detail)
+  );
+  if (chainRow.state === "anchored" || chainRow.state === "revoked") {
+    const detail = h("div", { class: "chain-detail" });
+    if (chainRow.contractAddress) {
+      if (chainRow.contractUrl) {
+        detail.append(
+          h("p", {},
+            "Registry contract: ",
+            h("a", {
+              href: chainRow.contractUrl,
+              target: "_blank",
+              rel: "noreferrer",
+              class: "mono",
+              text: chainRow.contractAddress,
+            })
+          )
+        );
+      } else {
+        detail.append(h("p", { class: "mono", text: `Registry contract: ${chainRow.contractAddress}` }));
+      }
+    }
+    if (chainRow.issuer) {
+      if (chainRow.issuerUrl) {
+        detail.append(
+          h("p", {},
+            "Issuer address: ",
+            h("a", {
+              href: chainRow.issuerUrl,
+              target: "_blank",
+              rel: "noreferrer",
+              class: "mono",
+              text: chainRow.issuer,
+            })
+          )
+        );
+      } else {
+        detail.append(h("p", { class: "mono", text: `Issuer address: ${chainRow.issuer}` }));
+      }
+    }
+    if (chainRow.timestamp) {
+      detail.append(h("p", { text: `Registry block time: ${formatChainTime(chainRow.timestamp)}` }));
+    }
+    if (chainRow.txHash) {
+      if (chainRow.txUrl) {
+        detail.append(
+          h("p", {},
+            "Anchor transaction: ",
+            h("a", {
+              href: chainRow.txUrl,
+              target: "_blank",
+              rel: "noreferrer",
+              class: "mono",
+              text: chainRow.txHash,
+            })
+          )
+        );
+      } else {
+        detail.append(h("p", { class: "mono", text: `Anchor transaction: ${chainRow.txHash}` }));
+      }
+    }
+    row.appendChild(detail);
+  }
+  row.append(
+    h("p", { class: "muted", text: chainRow.testnetNote || "Sepolia is a testnet demo of the mechanism." })
+  );
+}
+
+function formatChainTime(seconds) {
+  const number = Number(seconds);
+  if (!Number.isFinite(number) || number <= 0) return "an unknown time";
+  return new Date(number * 1000).toLocaleString();
+}
+
+async function render(body, result, chainRow) {
   const malformed =
     !body ||
     !body.record ||
@@ -412,20 +503,38 @@ async function render(body, result) {
   const binding = body.binding;
   const recordId = String(payload.record_id);
 
-  // Block 1: verdict banner.
+  // Block 1: verdict banner (signatures + on-chain row combined honestly).
   const verdict = $("verdict");
-  verdict.className = `verdict ${result.valid ? "verdict-ok" : "verdict-bad"}`;
-  $("verdict-mark").textContent = result.valid ? "✓" : "✕";
-  $("verdict-eyebrow").textContent = result.valid ? "Verified" : "Verification failed";
-  $("verdict-title").textContent = result.valid
-    ? "This record is intact and was presented by its holder."
-    : "Do not trust this presentation as shown.";
-  $("verdict-detail").textContent = result.valid
-    ? `Issued by ${payload.issuer} for ${binding.aud}. Hidden fields stayed hidden; every check passed in your browser.`
-    : result.steps
-        .filter((step) => !step.ok)
-        .map((step) => `${STEP_LABELS[step.name] || step.name}: ${step.detail}`)
-        .join(" · ");
+  const failureDetail = result.steps
+    .filter((step) => !step.ok)
+    .map((step) => `${STEP_LABELS[step.name] || step.name}: ${step.detail}`)
+    .join(" · ");
+  const verdictInfo =
+    window.SentinelChain && typeof window.SentinelChain.combineVerdict === "function"
+      ? window.SentinelChain.combineVerdict({
+          signaturesValid: result.valid,
+          failureDetail,
+          chainRow,
+        })
+      : {
+          tone: result.valid ? "amber" : "red",
+          eyebrow: result.valid ? "Signed, chain not checked" : "Verification failed",
+          title: result.valid
+            ? "This record is signed, but its on-chain anchor was not checked."
+            : "Do not trust this presentation as shown.",
+          detail: result.valid
+            ? "Signature checks passed in your browser. The chain helper did not load, so no anchor claim is made."
+            : failureDetail,
+        };
+  const toneClass =
+    { green: "verdict-ok", red: "verdict-bad", amber: "verdict-warn" }[verdictInfo.tone] ||
+    "verdict-bad";
+  verdict.className = `verdict ${toneClass}`;
+  $("verdict-mark").textContent =
+    verdictInfo.tone === "green" ? "✓" : verdictInfo.tone === "red" ? "✕" : "!";
+  $("verdict-eyebrow").textContent = verdictInfo.eyebrow;
+  $("verdict-title").textContent = verdictInfo.title;
+  $("verdict-detail").textContent = verdictInfo.detail;
 
   const errorBox = $("verify-error");
   if (result.issuerKeysError) {
@@ -484,9 +593,27 @@ async function render(body, result) {
       )
     );
   }
+  if (chainRow) {
+    const chainClass =
+      chainRow.state === "anchored"
+        ? "check-ok"
+        : chainRow.state === "revoked"
+          ? "check-fail"
+          : "check-warn";
+    const chainMark =
+      chainRow.state === "anchored" ? "✓" : chainRow.state === "revoked" ? "✕" : "!";
+    checks.appendChild(
+      h("li", { class: chainClass },
+        h("span", { class: "check-mark", text: chainMark }),
+        h("strong", { text: "On-chain anchor" }),
+        h("span", { class: "muted", text: ` — ${chainRow.title}. ${chainRow.detail}` })
+      )
+    );
+  }
 
   // Block 3: what this proves and does not prove.
-  renderProves(payload, binding, recordId);
+  renderChainRow(chainRow);
+  renderProves(payload, binding, recordId, chainRow);
 }
 
 function showMissing(message) {
@@ -519,12 +646,22 @@ async function boot() {
     return;
   }
 
-  const [issuerSettled, revocationsSettled] = await Promise.allSettled([
-    fetchJson("/.well-known/issuer.json"),
-    fetchJson("/api/revocations"),
-  ]);
+  const recordIdForFetch =
+    body && body.record && body.record.payload ? body.record.payload.record_id : null;
+  const recordMetaUrl = recordIdForFetch
+    ? `/api/records/${encodeURIComponent(String(recordIdForFetch))}`
+    : null;
+  const [issuerSettled, revocationsSettled, configSettled, metadataSettled] =
+    await Promise.allSettled([
+      fetchJson("/.well-known/issuer.json"),
+      fetchJson("/api/revocations"),
+      fetchJson("/api/config/chain"),
+      recordMetaUrl ? fetchJson(recordMetaUrl) : Promise.resolve(null),
+    ]);
   const issuerDoc = issuerSettled.status === "fulfilled" ? issuerSettled.value : null;
   const revocations = revocationsSettled.status === "fulfilled" ? revocationsSettled.value : null;
+  const config = configSettled.status === "fulfilled" ? configSettled.value : null;
+  const metadata = metadataSettled.status === "fulfilled" ? metadataSettled.value : null;
 
   let result;
   try {
@@ -534,9 +671,45 @@ async function boot() {
     return;
   }
 
+  let recordHash = null;
+  if (
+    body &&
+    body.record &&
+    body.record.payload &&
+    typeof body.record.signature === "string"
+  ) {
+    recordHash = await sha256Hex(
+      encoder.encode(canon({ payload: body.record.payload, signature: body.record.signature }))
+    );
+  }
+
+  let chainRow;
+  if (window.SentinelChain && typeof window.SentinelChain.readAnchor === "function") {
+    const anchorRead = await window.SentinelChain.readAnchor({
+      config: config || {},
+      recordHashHex: recordHash,
+      ethersLib: window.ethers,
+    });
+    chainRow = window.SentinelChain.buildChainRow(anchorRead, {
+      config: config || {},
+      recordHashHex: recordHash,
+      metadata,
+      signaturesValid: result.valid,
+    });
+  } else {
+    chainRow = {
+      state: "unavailable",
+      tone: "amber",
+      title: "Anchor check unavailable",
+      detail:
+        "The chain helper did not load, so this page makes no claim about an on-chain anchor. Signature checks above still stand.",
+      testnetNote: "Sepolia is a testnet demo of the mechanism, not production-grade trust.",
+    };
+  }
+
   $("verify-loading").hidden = true;
   $("verify-app").hidden = false;
-  await render(body, result);
+  await render(body, result, chainRow);
 }
 
 document.addEventListener("DOMContentLoaded", boot);

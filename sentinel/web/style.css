@@ -502,6 +502,23 @@ code,
   color: #7a2e0e;
 }
 
+.notice-ok {
+  background: var(--green-soft);
+  border-color: #a6f4c5;
+  color: var(--green);
+}
+
+.notice-error {
+  background: var(--red-soft);
+  border-color: #fecdca;
+  color: var(--red);
+}
+
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+}
+
 /* ---------- Findings ---------- */
 
 .finding {
@@ -1203,6 +1220,12 @@ select {
   color: var(--red);
 }
 
+.verdict-warn {
+  background: var(--amber-soft);
+  border: 1px solid #fedf89;
+  color: var(--amber);
+}
+
 .verdict-mark {
   align-items: center;
   background: currentColor;
@@ -1218,7 +1241,8 @@ select {
 }
 
 .verdict-ok .verdict-mark,
-.verdict-bad .verdict-mark {
+.verdict-bad .verdict-mark,
+.verdict-warn .verdict-mark {
   color: #ffffff;
 }
 
@@ -1230,6 +1254,10 @@ select {
   background: var(--red);
 }
 
+.verdict-warn .verdict-mark {
+  background: var(--amber);
+}
+
 .verdict h2 {
   color: var(--ink);
   font-size: 20px;
@@ -1237,9 +1265,22 @@ select {
 }
 
 .verdict-ok #verdict-detail,
-.verdict-bad #verdict-detail {
+.verdict-bad #verdict-detail,
+.verdict-warn #verdict-detail {
   color: #344054;
   font-size: 13px;
+}
+
+.chain-detail {
+  border-top: 1px solid rgba(16, 24, 40, 0.12);
+  margin-top: 8px;
+  padding-top: 6px;
+}
+
+.chain-detail p {
+  font-size: 12.5px;
+  margin: 3px 0;
+  overflow-wrap: anywhere;
 }
 
 .meta-grid {
@@ -1346,6 +1387,10 @@ select {
 
 .check-fail .check-mark {
   color: var(--red);
+}
+
+.check-warn .check-mark {
+  color: var(--amber);
 }
 
 .proves-grid {

@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sentinel — Verify a record</title>
   <link rel="stylesheet" href="/static/style.css">
+  <!-- ethers v6, pinned exact version, MIT licence, read-only public RPC call to the registry -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.15.0/dist/ethers.umd.min.js" defer></script>
   <script src="/static/canon.js" defer></script>
+  <script src="/static/chain.js" defer></script>
   <script src="/static/verify.js" defer></script>
 </head>
 <body>
@@ -26,8 +29,8 @@
   <main class="layout layout-single" id="verify-root" aria-live="polite">
     <div id="verify-loading" class="card">
       <h3>Checking this presentation…</h3>
-      <p class="hint">Downloading the presentation, the issuer's public key and the revocation list.
-        All signature checks run on this page.</p>
+      <p class="hint">Downloading the presentation, the issuer's public key, the revocation list
+        and the Sepolia registry status. All signature and anchor checks run on this page.</p>
     </div>
 
     <div id="verify-missing" class="card" hidden>
@@ -74,11 +77,7 @@
             <ul id="does-not-prove-list"></ul>
           </div>
         </div>
-        <div class="notice notice-warn" id="chain-row">
-          <strong>On-chain anchor:</strong> not checked on this page yet. The Sepolia registry
-          check arrives in the next phase; until then this page verifies signatures, selective
-          disclosure and holder binding only.
-        </div>
+        <div class="notice notice-warn" id="chain-row"></div>
       </section>
     </div>
   </main>
