@@ -10,11 +10,28 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from sentinel.config import RINGS_SIM_KEY_FILE
+from sentinel.config import RINGS_SIM_KEY_FILE, get_settings
 from sentinel.db import create_db_engine, init_db, make_session_factory, session_scope
 from sentinel.generator.mock_signer import MockRingsSigner
 from sentinel.generator.personas import generate_batch
 from sentinel.keys import init_keys
+
+
+@pytest.fixture(autouse=True)
+def offline_gemini(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Force a blank Gemini key in every test.
+
+    pydantic-settings gives real environment variables precedence over `.env`
+    files, so setting `GEMINI_API_KEY=""` hides a developer's real key (which
+    D6 evaluation needs) from every `Settings(...)` construction. The cache
+    clear is required because importing `sentinel.app` (its module-level
+    `app = create_app()`) calls `get_settings()` at collection time and would
+    otherwise pin the real key for the whole test session. Tests must never
+    call the real model: they inject fake clients or take the deterministic
+    fallback.
+    """
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    get_settings.cache_clear()
 
 
 @pytest.fixture(scope="session")
