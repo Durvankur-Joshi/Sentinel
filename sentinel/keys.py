@@ -1,11 +1,15 @@
 """Key files and `python -m sentinel.keys init` (spec section 8.4).
 
-`init` writes `issuer_p256.pem` (issuer service) and `rings_sim_p256.pem`
-(mock Rings log source) into the keys directory, mode 600 inside a 700
-directory. Keys are git-ignored and must never be committed.
+`init` writes `issuer_p256.pem` (issuer service), `rings_sim_p256.pem`
+(mock Rings log source) and `holder_p256.pem` (the prototype worker
+wallet, used for `cnf` and holder binding signatures) into the keys
+directory, mode 600 inside a 700 directory. Keys are git-ignored and must
+never be committed.
 
 Prototype key storage is plain unencrypted PEM on disk; production key
-management is out of scope (spec section 2, non-goals).
+management is out of scope (spec section 2, non-goals). The backend plays
+the holder wallet (stated openly in the README); a real deployment would
+keep the holder key on the worker's device.
 """
 
 from __future__ import annotations
@@ -19,10 +23,10 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from sentinel.config import ISSUER_KEY_FILE, RINGS_SIM_KEY_FILE, get_settings
+from sentinel.config import HOLDER_KEY_FILE, ISSUER_KEY_FILE, RINGS_SIM_KEY_FILE, get_settings
 from sentinel.crypto import kid_of
 
-KEY_FILES = (ISSUER_KEY_FILE, RINGS_SIM_KEY_FILE)
+KEY_FILES = (ISSUER_KEY_FILE, RINGS_SIM_KEY_FILE, HOLDER_KEY_FILE)
 
 
 @dataclass(frozen=True)

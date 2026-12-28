@@ -20,10 +20,14 @@ def _mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
-def test_init_creates_two_keys_with_mode_600(tmp_path: Path) -> None:
+def test_init_creates_three_keys_with_mode_600(tmp_path: Path) -> None:
     keys_dir = tmp_path / "keys"
     results = init_keys(keys_dir)
-    assert {result.name for result in results} == {"issuer_p256.pem", "rings_sim_p256.pem"}
+    assert {result.name for result in results} == {
+        "issuer_p256.pem",
+        "rings_sim_p256.pem",
+        "holder_p256.pem",
+    }
     assert all(result.created for result in results)
     assert _mode(keys_dir) == 0o700
     for result in results:
@@ -66,8 +70,9 @@ def test_cli_init_uses_env_keys_dir(tmp_path: Path) -> None:
     )
     assert "issuer_p256.pem" in proc.stdout
     assert "rings_sim_p256.pem" in proc.stdout
+    assert "holder_p256.pem" in proc.stdout
     assert "kid=" in proc.stdout
-    for name in ("issuer_p256.pem", "rings_sim_p256.pem"):
+    for name in ("issuer_p256.pem", "rings_sim_p256.pem", "holder_p256.pem"):
         path = tmp_path / "cli_keys" / name
         assert path.exists()
         assert _mode(path) == 0o600
@@ -79,7 +84,7 @@ def test_cli_init_uses_env_keys_dir(tmp_path: Path) -> None:
         text=True,
         check=True,
     )
-    assert second.stdout.count("kept existing") == 2
+    assert second.stdout.count("kept existing") == 3
 
 
 def test_load_private_key_missing_mentions_init(tmp_path: Path) -> None:
