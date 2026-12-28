@@ -1,25 +1,34 @@
-"""FastAPI application for the Sentinel prototype (spec section 10, D2 scope).
+"""FastAPI application for the Sentinel prototype (spec section 10, D2 + D3 scope).
 
 D2 exposes the validation path and the review console v1:
 ingest a synthetic persona batch -> list a worker's sessions -> record consent
 -> run the deterministic rules and router -> inspect a validation -> review
 queue and approve/reject decisions -> the `/review` page.
 
+D3 adds the record path: issue a signed record from a verified validation,
+revoke it, create holder-bound presentations with selective disclosure, the
+public presentation JSON, a server-side QR SVG, `/.well-known/issuer.json`,
+and the `/app` (worker) and `/v/{id}` (verifier) pages.
+
 Stable errors always use `{"error": {"code": "...", "message": "..."}}`.
-Other pages (`/app`, `/issue`, `/v/{id}`) and record endpoints arrive in later
-phases; the database and signer are opened lazily on first use so importing
+The `/issue` page and anchor endpoints arrive in D4; the database, the mock
+signer and the issuer/holder keys are opened lazily on first use so importing
 `sentinel.app:app` never touches `data/` or `keys/`.
 """
 
 from __future__ import annotations
 
+import io
 import threading
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
 
-from fastapi import Body, Depends, FastAPI, Query, Request
+import qrcode
+import qrcode.image.svg
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import Body, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,8 +44,18 @@ from sentinel.features import session_summaries_for_user
 from sentinel.generator.mock_signer import MockRingsSigner
 from sentinel.generator.personas import PERSONAS, batch_id_for, generate_batch
 from sentinel.ingest import DuplicateBatchError, ingest_batch
-from sentinel.models import Consent, ReviewItem, User, Validation
+from sentinel.issuer import (
+    IssuerError,
+    build_record,
+    issuer_document,
+    record_metadata,
+    revocations_public,
+    revoke_record,
+)
+from sentinel.keys import load_private_key
+from sentinel.models import Consent, Presentation, Record, ReviewItem, User, Validation
 from sentinel.models import LogBatch as LogBatchRow
+from sentinel.presenter import PresenterError, create_presentation
 from sentinel.review import (
     DEMO_REVIEWER,
     ReviewError,
@@ -100,6 +119,34 @@ class DecisionRequest(BaseModel):
     note: str
 
 
+class RecordRequest(BaseModel):
+    """Body of `POST /api/records`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    validation_id: str = Field(min_length=1)
+
+
+class RevokeRequest(BaseModel):
+    """Body of `POST /api/records/{id}/revoke` (revoke_tx is optional until D4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str
+    revoke_tx: str | None = None
+
+
+class PresentationRequest(BaseModel):
+    """Body of `POST /api/presentations` (spec section 10)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str = Field(min_length=1)
+    fields: list[str]
+    audience: str
+    ttl_minutes: StrictInt
+
+
 def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
@@ -135,6 +182,44 @@ def _signer_for(app: FastAPI) -> MockRingsSigner:
     return signer
 
 
+def _issuer_key_for(app: FastAPI) -> ec.EllipticCurvePrivateKey:
+    """Load the issuer private key lazily (records need it; nothing else does)."""
+    key: ec.EllipticCurvePrivateKey | None = app.state.issuer_key
+    if key is None:
+        key_path = app.state.settings.issuer_key_path
+        if not key_path.exists():
+            raise ApiError(
+                503,
+                "keys_unavailable",
+                "issuer key is missing; run `python -m sentinel.keys init`",
+            )
+        with app.state.factory_lock:
+            key = app.state.issuer_key
+            if key is None:
+                key = load_private_key(key_path)
+                app.state.issuer_key = key
+    return key
+
+
+def _holder_key_for(app: FastAPI) -> ec.EllipticCurvePrivateKey:
+    """Load the holder (worker wallet) key lazily; the backend plays the wallet."""
+    key: ec.EllipticCurvePrivateKey | None = app.state.holder_key
+    if key is None:
+        key_path = app.state.settings.holder_key_path
+        if not key_path.exists():
+            raise ApiError(
+                503,
+                "keys_unavailable",
+                "holder key is missing; run `python -m sentinel.keys init`",
+            )
+        with app.state.factory_lock:
+            key = app.state.holder_key
+            if key is None:
+                key = load_private_key(key_path)
+                app.state.holder_key = key
+    return key
+
+
 def get_db(request: Request) -> Iterator[Session]:
     """One transactional session per request (commit on success, rollback on error)."""
     factory = _session_factory_for(request.app)
@@ -153,6 +238,29 @@ def _lowest_unused_seed(db: Session, persona: str) -> int:
 def _raise_consent_error(exc: ConsentError) -> NoReturn:
     status = 404 if exc.code == "unknown_user" else 422
     raise ApiError(status, exc.code, str(exc))
+
+
+_ISSUER_STATUS = {
+    "validation_not_found": 404,
+    "record_not_found": 404,
+    "not_verified": 409,
+    "already_revoked": 409,
+}
+
+
+def _raise_issuer_error(exc: IssuerError) -> NoReturn:
+    raise ApiError(_ISSUER_STATUS.get(exc.code, 422), exc.code, str(exc))
+
+
+_PRESENTER_STATUS = {
+    "record_not_found": 404,
+    "record_revoked": 409,
+    "record_expired": 409,
+}
+
+
+def _raise_presenter_error(exc: PresenterError) -> NoReturn:
+    raise ApiError(_PRESENTER_STATUS.get(exc.code, 422), exc.code, str(exc))
 
 
 def _validation_payload(db: Session, validation: Validation) -> dict[str, Any]:
@@ -221,6 +329,8 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.factory_lock = threading.Lock()
     app.state.signer = None
+    app.state.issuer_key = None
+    app.state.holder_key = None
 
     @app.exception_handler(ApiError)
     async def _handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
@@ -403,6 +513,150 @@ def create_app(
             "decided_at": item.decided_at,
             "validation_status": validation.status if validation is not None else None,
         }
+
+    # ------------------------------------------------------------------ D3: records
+
+    @app.post("/api/records", status_code=201)
+    def post_record(
+        payload: RecordRequest,
+        request: Request,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Issue a signed record from a verified validation (409 otherwise)."""
+        try:
+            record = build_record(
+                db,
+                validation_id=payload.validation_id,
+                issuer_key=_issuer_key_for(request.app),
+                holder_key=_holder_key_for(request.app),
+                settings=app.state.settings,
+            )
+        except IssuerError as exc:
+            _raise_issuer_error(exc)
+        return record_metadata(record)
+
+    @app.get("/api/records/{record_id}")
+    def get_record(
+        record_id: str,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Record metadata incl. record_hash and anchor info; salts never leave."""
+        record = db.get(Record, record_id)
+        if record is None:
+            raise ApiError(
+                404, "record_not_found", f"record {record_id!r} does not exist"
+            )
+        return record_metadata(record)
+
+    @app.post("/api/records/{record_id}/revoke")
+    def post_revoke(
+        record_id: str,
+        payload: RevokeRequest,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Revoke a record off-chain (optionally recording the D4 on-chain tx)."""
+        try:
+            revocation = revoke_record(
+                db,
+                record_id,
+                reason=payload.reason,
+                revoke_tx=payload.revoke_tx,
+            )
+        except IssuerError as exc:
+            _raise_issuer_error(exc)
+        return {
+            "record_id": revocation.record_id,
+            "revoked_at": revocation.revoked_at,
+            "reason": revocation.reason,
+            "revoke_tx": revocation.revoke_tx,
+        }
+
+    @app.get("/api/revocations")
+    def get_revocations(
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Public off-chain revocation list, checked live by the verifier page."""
+        revocations = revocations_public(db)
+        return {"count": len(revocations), "revocations": revocations}
+
+    # ---------------------------------------------------------- D3: presentations
+
+    @app.post("/api/presentations", status_code=201)
+    def post_presentation(
+        payload: PresentationRequest,
+        request: Request,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Create a holder-bound presentation of chosen fields for one audience."""
+        try:
+            presentation = create_presentation(
+                db,
+                record_id=payload.record_id,
+                fields=payload.fields,
+                audience=payload.audience,
+                ttl_minutes=payload.ttl_minutes,
+                holder_key=_holder_key_for(request.app),
+            )
+        except PresenterError as exc:
+            _raise_presenter_error(exc)
+        return {
+            "presentation_id": presentation.id,
+            "record_id": presentation.record_id,
+            "audience": presentation.audience,
+            "fields": sorted(set(payload.fields)),
+            "expires_at": presentation.expires_at,
+            "verify_path": f"/v/{presentation.id}",
+        }
+
+    @app.get("/api/presentations/{presentation_id}")
+    def get_presentation(
+        presentation_id: str,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Public presentation JSON for the verifier (spec 8.3 shape exactly)."""
+        presentation = db.get(Presentation, presentation_id)
+        if presentation is None:
+            raise ApiError(
+                404,
+                "presentation_not_found",
+                f"presentation {presentation_id!r} does not exist",
+            )
+        return presentation.body
+
+    @app.get("/api/presentations/{presentation_id}/qr")
+    def presentation_qr(
+        presentation_id: str,
+        request: Request,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> Response:
+        """Server-side SVG QR code pointing at the public verify URL."""
+        presentation = db.get(Presentation, presentation_id)
+        if presentation is None:
+            raise ApiError(
+                404,
+                "presentation_not_found",
+                f"presentation {presentation_id!r} does not exist",
+            )
+        base = str(request.base_url).rstrip("/")
+        verify_url = f"{base}/v/{presentation.id}"
+        image = qrcode.make(verify_url, image_factory=qrcode.image.svg.SvgPathImage)
+        buffer = io.BytesIO()
+        image.save(buffer)
+        return Response(content=buffer.getvalue(), media_type="image/svg+xml")
+
+    @app.get("/.well-known/issuer.json", include_in_schema=False)
+    def well_known_issuer(request: Request) -> dict[str, Any]:
+        """Issuer public keys (spec 8.4); the verifier shows the key fingerprint."""
+        return issuer_document(_issuer_key_for(request.app), app.state.settings)
+
+    @app.get("/app", include_in_schema=False)
+    def worker_app_page() -> FileResponse:
+        return FileResponse(WEB_DIR / "app.html")
+
+    @app.get("/v/{presentation_id}", include_in_schema=False)
+    def verifier_page(presentation_id: str) -> FileResponse:
+        """The employer's verifier page; it fetches the presentation by id."""
+        return FileResponse(WEB_DIR / "verify.html")
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
