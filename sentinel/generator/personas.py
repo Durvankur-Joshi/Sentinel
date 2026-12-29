@@ -44,6 +44,7 @@ from sentinel.constants import DIFFICULTY_MIN_SECONDS, GENESIS_PREV_HASH
 from sentinel.crypto import b64u, sha256
 from sentinel.generator import artifacts
 from sentinel.generator.mock_signer import MockRingsSigner
+from sentinel.skills_vocab import GENERATOR_SKILLS
 
 PERSONAS: tuple[str, ...] = (
     "genuine",
@@ -68,15 +69,7 @@ WINDOW_DAYS = 28
 MEDIAN_SECONDS: dict[int, int] = {1: 180, 2: 600, 3: 1500, 4: 3600, 5: 7200}
 SIGMA = 0.4
 
-SKILLS: tuple[str, ...] = (
-    "python",
-    "data-cleaning",
-    "sql",
-    "pandas",
-    "visualization",
-    "statistics",
-    "web-scraping",
-)
+SKILLS: tuple[str, ...] = GENERATOR_SKILLS
 TASK_TYPES: tuple[str, ...] = ("task_completed", "workflow_built", "problem_solved")
 
 
