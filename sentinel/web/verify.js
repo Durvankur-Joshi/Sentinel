@@ -176,6 +176,7 @@ async function runChecks(body, issuerDoc, revocations, nowSeconds) {
       hiddenCount: 0,
       issuerKeysError: null,
       revocationsError: null,
+      issuerJwk: null,
     };
   }
 
@@ -260,7 +261,7 @@ async function runChecks(body, issuerDoc, revocations, nowSeconds) {
 
   // Step 5: holder binding - audience, time window, sdh and holder signature.
   let bindingOk = false;
-  let bindingDetail = "Presentation not valid for this audience / expired";
+  let bindingDetail = "presentation binding is incomplete or malformed";
   const bindingShapeOk =
     typeof binding.aud === "string" &&
     typeof binding.nonce === "string" &&
@@ -273,7 +274,7 @@ async function runChecks(body, issuerDoc, revocations, nowSeconds) {
     if (binding.record_id !== recordId) {
       bindingDetail = "binding names a different record";
     } else if (binding.iat > nowSeconds || binding.exp < nowSeconds) {
-      bindingDetail = "presentation is outside its time window";
+      bindingDetail = "presentation is outside its time window (expired or not yet valid)";
     } else if (binding.sdh !== (await digestOfDisclosures(disclosures))) {
       bindingDetail = "disclosure digest hash does not match the disclosures";
     } else {
@@ -298,15 +299,23 @@ async function runChecks(body, issuerDoc, revocations, nowSeconds) {
   });
 
   const valid = steps.every((step) => step.ok);
-  return { steps, valid, revealed, hiddenCount, issuerKeysError, revocationsError };
+  return {
+    steps,
+    valid,
+    revealed,
+    hiddenCount,
+    issuerKeysError,
+    revocationsError,
+    issuerJwk: jwk || null,
+  };
 }
 
-/* ---------- rendering (three blocks, plain words) ---------- */
+/* ---------- rendering (E5: verdict, six checks, shared, proves, details) ---------- */
 
 const STEP_LABELS = {
   shape: "Presentation format",
-  issuer_key: "Issuer key known",
-  issuer_signature: "Issuer signature",
+  issuer_key: "Issuer key",
+  issuer_signature: "Signature",
   record_expiry: "Record expiry",
   revocation: "Revocation list",
   disclosures: "Selective disclosure",
@@ -322,6 +331,15 @@ const FIELD_LABELS = {
   "summary_hi|mr": "Summary (Hindi / Marathi)",
   limitations: "Limitations",
 };
+
+function copyWrap(value, options) {
+  const opts = options || {};
+  if (window.SentinelUI && typeof window.SentinelUI.copyWrap === "function") {
+    return window.SentinelUI.copyWrap(value, opts);
+  }
+  const span = h("span", { class: "mono hash", title: String(value ?? "") }, String(value ?? ""));
+  return span;
+}
 
 function renderRevealedField(name, value) {
   const block = h("div", { class: "revealed-field" });
@@ -379,23 +397,252 @@ function renderRevealedField(name, value) {
   return block;
 }
 
-function renderProves(payload, binding, recordId, chainRow) {
+function stepFor(result, name) {
+  return (result.steps || []).find((step) => step.name === name) || null;
+}
+
+function stepOk(result, name) {
+  const step = stepFor(result, name);
+  return Boolean(step && step.ok);
+}
+
+function failureHeadline(result, chainRow) {
+  if (chainRow && chainRow.state === "revoked") {
+    return "Revoked on-chain: this record has been revoked.";
+  }
+  const priority = [
+    "shape",
+    "issuer_key",
+    "issuer_signature",
+    "record_expiry",
+    "revocation",
+    "disclosures",
+    "holder_binding",
+  ];
+  for (const name of priority) {
+    const step = stepFor(result, name);
+    if (!step || step.ok) continue;
+    if (name === "shape") {
+      return "Malformed presentation: this is not a valid Sentinel record.";
+    }
+    if (name === "issuer_key") {
+      return "Unknown issuer: the signing key is not published by Sentinel.";
+    }
+    if (name === "issuer_signature") {
+      return "Edited after issue: the signature does not match this record.";
+    }
+    if (name === "record_expiry") {
+      return "Expired record: this record is past its expiry date.";
+    }
+    if (name === "revocation") {
+      return "Revoked: this record is on the issuer's revocation list.";
+    }
+    if (name === "disclosures") {
+      return "Edited disclosure: a revealed value does not match the signed record.";
+    }
+    if (name === "holder_binding") {
+      const detail = String(step.detail || "");
+      if (detail.includes("time window")) {
+        return "Expired link: this presentation is outside its time window.";
+      }
+      if (detail.includes("audience")) {
+        return "Wrong audience: this link is not valid for this audience.";
+      }
+      if (detail.includes("different record")) {
+        return "Wrong record: the holder binding names a different record.";
+      }
+      if (detail.includes("digest") || detail.includes("disclosure")) {
+        return "Altered disclosure: the revealed fields changed after holder binding.";
+      }
+      return "Holder binding failed: this link was not created by the record holder.";
+    }
+    return step.detail || "At least one check failed.";
+  }
+  return "Do not trust this presentation as shown.";
+}
+
+function buildCheckRows(body, result, chainRow) {
+  const payload = body.record.payload;
+  const binding = body.binding;
+  const rows = [];
+  const stateFromOk = (ok) => (ok ? "pass" : "fail");
+
+  const issuerStep = stepFor(result, "issuer_key");
+  const issuerOk = Boolean(issuerStep && issuerStep.ok);
+  rows.push({
+    key: "issuer_key",
+    label: "Issuer key",
+    state: stateFromOk(issuerOk),
+    sentence: issuerOk
+      ? `The signing key ${String(payload.kid || "named in this record")} is published by Sentinel.`
+      : "This signing key is not published by Sentinel, so the issuer cannot be confirmed.",
+  });
+
+  const sigStep = stepFor(result, "issuer_signature");
+  const sigOk = Boolean(sigStep && sigStep.ok);
+  rows.push({
+    key: "issuer_signature",
+    label: "Signature",
+    state: stateFromOk(sigOk),
+    sentence: sigOk
+      ? "The signature matches the record exactly, so it was not edited after issue."
+      : "The signature does not match the record: it was edited after issue or is not from Sentinel.",
+  });
+
+  const expiryStep = stepFor(result, "record_expiry");
+  const revStep = stepFor(result, "revocation");
+  let expiryState = "pass";
+  let expirySentence = "The record is within its lifetime and is not on the issuer's revocation list.";
+  if (expiryStep && !expiryStep.ok) {
+    expiryState = "fail";
+    expirySentence = "This record is past its expiry date and should no longer be used.";
+  } else if (result.revocationsError || (revStep && String(revStep.detail || "").includes("unavailable"))) {
+    expiryState = "unavailable";
+    expirySentence = "The revocation list could not be loaded, so revocation cannot be ruled out.";
+  } else if (revStep && !revStep.ok) {
+    expiryState = "fail";
+    expirySentence = "This record has been revoked by the issuer.";
+  }
+  rows.push({
+    key: "expiry_revocation",
+    label: "Expiry & revocation",
+    state: expiryState,
+    sentence: expirySentence,
+  });
+
+  const disclosureStep = stepFor(result, "disclosures");
+  const disclosureOk = Boolean(disclosureStep && disclosureStep.ok);
+  rows.push({
+    key: "disclosures",
+    label: "Disclosures",
+    state: stateFromOk(disclosureOk),
+    sentence: disclosureOk
+      ? "Every revealed value matches a hash in the signed record; hidden values were never sent."
+      : "At least one revealed value does not match the signed record (edited disclosure).",
+  });
+
+  const bindingStep = stepFor(result, "holder_binding");
+  const bindingOk = Boolean(bindingStep && bindingStep.ok);
+  let bindingSentence = `The holder created this link for "${binding.aud}" and it is inside its time window.`;
+  if (!bindingOk) {
+    const detail = String((bindingStep && bindingStep.detail) || "");
+    if (detail.includes("time window")) {
+      bindingSentence = "This presentation link is outside its time window (expired or not yet valid).";
+    } else if (detail.includes("audience")) {
+      bindingSentence = "This link was not created for this audience (wrong audience or tampered link).";
+    } else if (detail.includes("different record")) {
+      bindingSentence = "The holder binding names a different record.";
+    } else if (detail.includes("digest") || detail.includes("disclosure")) {
+      bindingSentence = "The revealed fields changed after the holder signed this link.";
+    } else if (detail.includes("holder signature")) {
+      bindingSentence = "The holder signature does not match this link — wrong audience or tampered copy.";
+    } else {
+      bindingSentence = "This link is not bound to the record holder for this audience.";
+    }
+  }
+  rows.push({
+    key: "holder_binding",
+    label: "Holder binding",
+    state: stateFromOk(bindingOk),
+    sentence: bindingSentence,
+  });
+
+  let chainState = "unavailable";
+  let chainSentence = `${chainRow.title}. ${chainRow.detail}`;
+  if (chainRow.state === "anchored") {
+    chainState = "pass";
+    chainSentence = `Anchored on-chain: ${chainRow.detail}`;
+  } else if (chainRow.state === "revoked") {
+    chainState = "fail";
+    chainSentence = `Revoked on-chain: ${chainRow.detail}`;
+  } else if (chainRow.state === "not_anchored") {
+    chainState = "unavailable";
+    chainSentence = `${chainRow.title}: ${chainRow.detail}`;
+  } else {
+    chainState = "unavailable";
+    chainSentence = `${chainRow.title}: ${chainRow.detail}`;
+  }
+  rows.push({
+    key: "on_chain",
+    label: `On-chain anchor — ${chainRow.title}`,
+    state: chainState,
+    sentence: chainSentence,
+  });
+  return rows;
+}
+
+const CHECK_ICON = { pass: "✓", fail: "✕", unavailable: "!" };
+const CHECK_WORD = { pass: "Pass", fail: "Fail", unavailable: "Unavailable" };
+const CHECK_CLASS = { pass: "check-ok", fail: "check-fail", unavailable: "check-warn" };
+
+function renderChecks(body, result, chainRow) {
+  const list = $("check-list");
+  list.textContent = "";
+  const rows = buildCheckRows(body, result, chainRow);
+  let passed = 0;
+  for (const row of rows) {
+    if (row.state === "pass") passed += 1;
+    const li = h(
+      "li",
+      {
+        class: `check-row ${CHECK_CLASS[row.state]}`,
+        dataset: { check: row.key, state: row.state },
+      },
+      h("span", { class: "check-mark", "aria-hidden": "true", text: CHECK_ICON[row.state] }),
+      h(
+        "div",
+        { class: "check-copy" },
+        h(
+          "div",
+          { class: "check-heading" },
+          h("strong", { text: row.label }),
+          h("span", { class: "check-state", text: CHECK_WORD[row.state] }),
+        ),
+        h("p", { text: row.sentence }),
+      ),
+    );
+    if (row.key === "on_chain") li.id = "chain-row";
+    list.appendChild(li);
+  }
+  const summary = $("checks-summary");
+  summary.textContent = `${passed} of ${rows.length} checks passed`;
+  summary.classList.toggle("pill-on", passed === rows.length);
+}
+
+function renderProves(payload, binding, recordId, chainRow, result) {
   const yes = $("proves-list");
   const no = $("does-not-prove-list");
   yes.textContent = "";
   no.textContent = "";
 
-  const yesItems = [
-    `The record was signed by issuer "${payload.issuer}" with key ${payload.kid}.`,
-    `The visible record fields have not been edited since it was signed (record ${recordId}).`,
-    "The values shown above are exactly the ones the holder chose to reveal; every other field stays hidden and only its salted hash is inside the signed record.",
-    `The holder controls the key named in the record and created this presentation for "${binding.aud}".`,
-    "The presentation is inside its time window and the live revocation list does not list this record.",
-  ];
+  const yesItems = [];
+  if (stepOk(result, "issuer_key") && stepOk(result, "issuer_signature")) {
+    yesItems.push(
+      `The record was signed by issuer "${payload.issuer}" with key ${payload.kid} and has not been edited since it was signed (record ${recordId}).`
+    );
+  }
+  if (stepOk(result, "disclosures")) {
+    yesItems.push(
+      "Every value shown above is exactly the one the holder chose to reveal; every other field stays hidden and only a salted hash is inside the signed record."
+    );
+  }
+  if (stepOk(result, "holder_binding")) {
+    yesItems.push(
+      `The holder controls the key named in the record and created this presentation for "${binding.aud}".`
+    );
+  }
+  if (stepOk(result, "record_expiry") && stepOk(result, "revocation")) {
+    yesItems.push(
+      "The presentation is inside its time window, the record has not expired, and the live revocation list does not list this record."
+    );
+  }
   if (chainRow && chainRow.state === "anchored") {
     yesItems.push(
       "The 32-byte record hash existed in the public Sepolia registry contract at the shown block time and is not revoked on-chain. Only that hash is on-chain."
     );
+  }
+  if (yesItems.length === 0) {
+    yesItems.push("None of the checks passed, so this page does not prove anything about this presentation.");
   }
   for (const text of yesItems) yes.appendChild(h("li", { text }));
 
@@ -410,89 +657,97 @@ function renderProves(payload, binding, recordId, chainRow) {
   for (const text of noItems) no.appendChild(h("li", { text }));
 }
 
-const CHAIN_TONE_CLASS = {
-  green: "notice-ok",
-  amber: "notice-warn",
-  red: "notice-error",
-};
-
-function renderChainRow(chainRow) {
-  const row = $("chain-row");
-  row.textContent = "";
-  row.className = `notice ${CHAIN_TONE_CLASS[chainRow.tone] || "notice-warn"}`;
-  row.append(
-    h("p", {}, h("strong", { text: `On-chain anchor — ${chainRow.title}.` }), " ", chainRow.detail)
-  );
-  if (chainRow.state === "anchored" || chainRow.state === "revoked") {
-    const detail = h("div", { class: "chain-detail" });
-    if (chainRow.contractAddress) {
-      if (chainRow.contractUrl) {
-        detail.append(
-          h("p", {},
-            "Registry contract: ",
-            h("a", {
-              href: chainRow.contractUrl,
-              target: "_blank",
-              rel: "noreferrer",
-              class: "mono",
-              text: chainRow.contractAddress,
-            })
-          )
-        );
-      } else {
-        detail.append(h("p", { class: "mono", text: `Registry contract: ${chainRow.contractAddress}` }));
-      }
-    }
-    if (chainRow.issuer) {
-      if (chainRow.issuerUrl) {
-        detail.append(
-          h("p", {},
-            "Issuer address: ",
-            h("a", {
-              href: chainRow.issuerUrl,
-              target: "_blank",
-              rel: "noreferrer",
-              class: "mono",
-              text: chainRow.issuer,
-            })
-          )
-        );
-      } else {
-        detail.append(h("p", { class: "mono", text: `Issuer address: ${chainRow.issuer}` }));
-      }
-    }
-    if (chainRow.timestamp) {
-      detail.append(h("p", { text: `Registry block time: ${formatChainTime(chainRow.timestamp)}` }));
-    }
-    if (chainRow.txHash) {
-      if (chainRow.txUrl) {
-        detail.append(
-          h("p", {},
-            "Anchor transaction: ",
-            h("a", {
-              href: chainRow.txUrl,
-              target: "_blank",
-              rel: "noreferrer",
-              class: "mono",
-              text: chainRow.txHash,
-            })
-          )
-        );
-      } else {
-        detail.append(h("p", { class: "mono", text: `Anchor transaction: ${chainRow.txHash}` }));
-      }
-    }
-    row.appendChild(detail);
-  }
-  row.append(
-    h("p", { class: "muted", text: chainRow.testnetNote || "Sepolia is a testnet demo of the mechanism." })
-  );
-}
-
 function formatChainTime(seconds) {
   const number = Number(seconds);
   if (!Number.isFinite(number) || number <= 0) return "an unknown time";
   return new Date(number * 1000).toLocaleString();
+}
+
+async function issuerFingerprint(result) {
+  if (!result.issuerJwk) return null;
+  try {
+    return await sha256Hex(encoder.encode(canon(result.issuerJwk)));
+  } catch (_err) {
+    return null;
+  }
+}
+
+function metaValue(value) {
+  if (value instanceof Node) return value;
+  return document.createTextNode(String(value ?? "—"));
+}
+
+async function renderTechnical(body, result, chainRow, recordHash) {
+  const meta = $("shared-meta");
+  meta.textContent = "";
+  const payload = body.record.payload;
+  const binding = body.binding;
+  const fingerprint = await issuerFingerprint(result);
+  const normalizedHash = /^0x[0-9a-f]{64}$/i.test(String(chainRow.recordHash || ""))
+    ? chainRow.recordHash
+    : recordHash
+      ? `0x${recordHash}`
+      : "unavailable";
+  const rows = [
+    ["Record id", copyWrap(String(payload.record_id), { label: "record id" })],
+    ["Record hash", copyWrap(normalizedHash, { label: "record hash" })],
+    ["Issuer", copyWrap(String(payload.issuer || ""), { display: String(payload.issuer || "—"), label: "issuer" })],
+    ["Issuer key id", copyWrap(String(payload.kid || ""), { label: "issuer key id" })],
+    [
+      "Issuer key fingerprint (SHA-256)",
+      fingerprint
+        ? copyWrap(fingerprint, { label: "issuer key fingerprint", display: `${fingerprint.slice(0, 16)}…` })
+        : "Unavailable — issuer key was not loaded",
+    ],
+    ["Issued", prettyTime(payload.issued_at)],
+    ["Record expires", prettyTime(payload.expires_at)],
+    ["Presentation created", new Date(binding.iat * 1000).toLocaleString()],
+    ["Presentation expires", new Date(binding.exp * 1000).toLocaleString()],
+    ["Presentation nonce", copyWrap(String(binding.nonce || "—"), { label: "presentation nonce" })],
+    ["Record signature", copyWrap(String(body.record.signature || "—"), { label: "record signature" })],
+  ];
+  for (const [label, value] of rows) {
+    meta.append(h("dt", { text: label }), h("dd", {}, metaValue(value)));
+  }
+
+  const chainBox = $("technical-chain");
+  chainBox.textContent = "";
+  if (chainRow.contractAddress) {
+    const line = h("p", {}, "Registry contract: ");
+    line.appendChild(
+      copyWrap(chainRow.contractAddress, {
+        href: chainRow.contractUrl || null,
+        label: "registry contract",
+      })
+    );
+    chainBox.appendChild(line);
+  }
+  if (chainRow.issuer) {
+    const line = h("p", {}, "Issuer address: ");
+    line.appendChild(
+      copyWrap(chainRow.issuer, { href: chainRow.issuerUrl || null, label: "issuer address" })
+    );
+    chainBox.appendChild(line);
+  }
+  if (chainRow.txHash) {
+    const line = h("p", {}, "Anchor transaction: ");
+    line.appendChild(
+      copyWrap(chainRow.txHash, { href: chainRow.txUrl || null, label: "anchor transaction" })
+    );
+    chainBox.appendChild(line);
+  }
+  if (chainRow.timestamp) {
+    chainBox.appendChild(h("p", { text: `Registry block time: ${formatChainTime(chainRow.timestamp)}` }));
+  }
+  if (chainRow.state === "not_anchored") {
+    chainBox.appendChild(h("p", { class: "muted", text: "No anchor transaction: this record is not anchored on-chain." }));
+  }
+  if (chainRow.state === "unavailable") {
+    chainBox.appendChild(h("p", { class: "muted", text: "On-chain anchor state could not be read; no anchor transaction is claimed." }));
+  }
+  chainBox.appendChild(
+    h("p", { class: "muted", text: chainRow.testnetNote || "Sepolia is a testnet demo of the mechanism, not production-grade trust." })
+  );
 }
 
 async function render(body, result, chainRow) {
@@ -513,15 +768,16 @@ async function render(body, result, chainRow) {
     $("verdict-title").textContent = "This is not a well-formed presentation.";
     $("verdict-detail").textContent = "The server returned data that does not match the presentation format; nothing can be trusted.";
     $("verify-error").hidden = true;
+    $("checks-section").hidden = true;
     $("shared-block").hidden = true;
     $("meaning-block").hidden = true;
+    $("technical-block").hidden = true;
     return;
   }
   const payload = body.record.payload;
   const binding = body.binding;
   const recordId = String(payload.record_id);
 
-  // Block 1: verdict banner (signatures + on-chain row combined honestly).
   const verdict = $("verdict");
   const failureDetail = result.steps
     .filter((step) => !step.ok)
@@ -544,6 +800,12 @@ async function render(body, result, chainRow) {
             ? "Signature checks passed in your browser. The chain helper did not load, so no anchor claim is made."
             : failureDetail,
         };
+  let headline = verdictInfo.title;
+  if (verdictInfo.tone === "green") {
+    headline = "Verified: not edited, issued by Sentinel";
+  } else if (verdictInfo.tone === "red") {
+    headline = failureHeadline(result, chainRow);
+  }
   const toneClass =
     { green: "verdict-ok", red: "verdict-bad", amber: "verdict-warn" }[verdictInfo.tone] ||
     "verdict-bad";
@@ -551,7 +813,7 @@ async function render(body, result, chainRow) {
   $("verdict-mark").textContent =
     verdictInfo.tone === "green" ? "✓" : verdictInfo.tone === "red" ? "✕" : "!";
   $("verdict-eyebrow").textContent = verdictInfo.eyebrow;
-  $("verdict-title").textContent = verdictInfo.title;
+  $("verdict-title").textContent = headline;
   $("verdict-detail").textContent = verdictInfo.detail;
 
   const errorBox = $("verify-error");
@@ -565,28 +827,9 @@ async function render(body, result, chainRow) {
     errorBox.hidden = true;
   }
 
-  // Block 2: what was shared.
-  $("shared-audience").textContent = `Prepared for "${binding.aud}". This presentation is bound to that audience and time window — it is not valid elsewhere or later.`;
-  const meta = $("shared-meta");
-  meta.textContent = "";
-  const recordHash = await sha256Hex(encoder.encode(canon({ payload, signature: body.record.signature })));
-  const metaRows = [
-    ["Issuer", String(payload.issuer)],
-    ["Issuer key", String(payload.kid)],
-    ["Record id", recordId],
-    ["Issued", prettyTime(payload.issued_at)],
-    ["Record expires", prettyTime(payload.expires_at)],
-    ["Presentation created", new Date(binding.iat * 1000).toLocaleString()],
-    ["Presentation expires", new Date(binding.exp * 1000).toLocaleString()],
-    ["Record hash", recordHash],
-  ];
-  for (const [label, value] of metaRows) {
-    meta.append(
-      h("dt", { text: label }),
-      h("dd", { class: label === "Record hash" ? "mono" : "", text: value })
-    );
-  }
+  renderChecks(body, result, chainRow);
 
+  $("shared-audience").textContent = `Prepared for "${binding.aud}". This presentation is bound to that audience and time window — it is not valid elsewhere or later.`;
   const fieldsBox = $("revealed-fields");
   fieldsBox.textContent = "";
   const revealedNames = Object.keys(result.revealed).sort();
@@ -599,39 +842,24 @@ async function render(body, result, chainRow) {
   $("hidden-count").textContent = result.hiddenCount === 0
     ? "No fields remain hidden: the holder revealed every hideable field."
     : `${result.hiddenCount} field${result.hiddenCount === 1 ? "" : "s"} remain hidden. Only salted hashes of hidden fields are in the signed record — their values were never sent to you.`;
-
-  const checks = $("check-list");
-  checks.textContent = "";
-  for (const step of result.steps) {
-    checks.appendChild(
-      h("li", { class: step.ok ? "check-ok" : "check-fail" },
-        h("span", { class: "check-mark", text: step.ok ? "✓" : "✕" }),
-        h("strong", { text: STEP_LABELS[step.name] || step.name }),
-        h("span", { class: "muted", text: ` — ${step.detail}` })
-      )
-    );
-  }
-  if (chainRow) {
-    const chainClass =
-      chainRow.state === "anchored"
-        ? "check-ok"
-        : chainRow.state === "revoked"
-          ? "check-fail"
-          : "check-warn";
-    const chainMark =
-      chainRow.state === "anchored" ? "✓" : chainRow.state === "revoked" ? "✕" : "!";
-    checks.appendChild(
-      h("li", { class: chainClass },
-        h("span", { class: "check-mark", text: chainMark }),
-        h("strong", { text: "On-chain anchor" }),
-        h("span", { class: "muted", text: ` — ${chainRow.title}. ${chainRow.detail}` })
+  const hiddenRows = $("hidden-rows");
+  hiddenRows.textContent = "";
+  for (let index = 0; index < result.hiddenCount; index += 1) {
+    hiddenRows.appendChild(
+      h(
+        "li",
+        { class: "masked-row" },
+        h("span", { text: `Hidden field ${index + 1}` }),
+        h("span", { class: "mask", "aria-label": "hidden value", text: "••••••••••••" }),
       )
     );
   }
 
-  // Block 3: what this proves and does not prove.
-  renderChainRow(chainRow);
-  renderProves(payload, binding, recordId, chainRow);
+  renderProves(payload, binding, recordId, chainRow, result);
+  const recordHash = await sha256Hex(
+    encoder.encode(canon({ payload, signature: body.record.signature }))
+  );
+  await renderTechnical(body, result, chainRow, recordHash);
 }
 
 function showMissing(message) {
