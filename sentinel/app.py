@@ -76,6 +76,14 @@ from sentinel.review import (
     list_review_queue,
 )
 from sentinel.rules import RULE_TITLES
+from sentinel.startup import (
+    check_chain,
+    check_database,
+    check_keys,
+    check_llm,
+    emit_startup_report,
+    validate_settings,
+)
 from sentinel.summary import LIMITATIONS_EN, Language, summary_for_language
 from sentinel.validation import (
     ValidationRequestError,
@@ -390,10 +398,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> Iterator[None]:
+        _app.state.startup_issues = emit_startup_report(active_settings, WEB_DIR)
         yield
 
     app = FastAPI(title="Sentinel", version="0.2.0", lifespan=lifespan)
     app.state.settings = active_settings
+    app.state.startup_issues = []
     app.state.session_factory = session_factory
     app.state.factory_lock = threading.Lock()
     app.state.signer = None
@@ -870,6 +880,38 @@ def create_app(
             return chain_config(app.state.settings, WEB_DIR)
         except AnchorError as exc:
             _raise_anchor_error(exc)
+
+    @app.get("/api/health")
+    def get_health(request: Request) -> dict[str, Any]:
+        """Status of DB, keys, LLM path and chain RPC without leaking secrets."""
+        settings = request.app.state.settings
+        try:
+            factory = _session_factory_for(request.app)
+        except Exception as exc:  # broken DB path or permissions
+            db_status: dict[str, Any] = {"status": "error", "ok": False, "detail": str(exc)}
+        else:
+            db_status = check_database(factory)
+        keys_status = check_keys(settings)
+        llm_status = check_llm(settings)
+        chain_status = check_chain(settings, WEB_DIR, rpc=request.app.state.rpc_client)
+        issues = validate_settings(settings, WEB_DIR)
+        errors = [issue.to_dict() for issue in issues if issue.level == "error"]
+        warnings = [issue.to_dict() for issue in issues if issue.level == "warning"]
+        degraded = (
+            not db_status["ok"]
+            or not keys_status["ok"]
+            or bool(errors)
+            or chain_status["status"] in ("error", "unreachable", "wrong_network")
+        )
+        return {
+            "status": "degraded" if degraded else "ok",
+            "db": db_status,
+            "keys": keys_status,
+            "llm": llm_status,
+            "chain": chain_status,
+            "config": {"errors": errors, "warnings": warnings},
+            "demo_mode": bool(settings.sentinel_demo_mode),
+        }
 
     @app.get("/api/config/demo")
     def get_demo_config() -> dict[str, Any]:
