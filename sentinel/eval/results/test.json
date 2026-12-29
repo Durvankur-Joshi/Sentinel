@@ -1,0 +1,480 @@
+{
+  "schema_version": "sentinel-eval/1",
+  "split": "test",
+  "seeds": {
+    "first": 1000,
+    "last": 1299,
+    "per_persona": 300
+  },
+  "personas": [
+    "genuine",
+    "padded",
+    "scripted_fake",
+    "genuine_fast_expert",
+    "genuine_night_owl",
+    "careful_faker"
+  ],
+  "rules_version": "2026.12-a",
+  "git_commit": "92cfc50ae3ac7f2aaee030a254d1314d5d2b8481",
+  "generated_at": "2026-12-29T01:36:12Z",
+  "systems": {
+    "b1_count_only": {
+      "status": "completed",
+      "reason": null,
+      "overall": {
+        "n": 1800,
+        "genuine": 900,
+        "gaming": 900,
+        "correct": 900,
+        "validation_accuracy_bp": 5000,
+        "false_positive_rate_bp": 0,
+        "review_rate_bp": 0,
+        "gaming_miss_rate_bp": 10000,
+        "gaming_detection_precision_bp": 0,
+        "gaming_detection_recall_bp": 0,
+        "precision_ci95": {
+          "low_bp": 0,
+          "high_bp": 0
+        },
+        "recall_ci95": {
+          "low_bp": 0,
+          "high_bp": 43
+        },
+        "true_positive": 0,
+        "false_positive": 0,
+        "false_negative": 900,
+        "true_negative": 900,
+        "status_counts": {
+          "verified": 1800,
+          "needs_review": 0,
+          "flagged": 0,
+          "unverifiable": 0
+        }
+      },
+      "by_persona": {
+        "genuine": {
+          "persona": "genuine",
+          "label": "genuine",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "padded": {
+          "persona": "padded",
+          "label": "gaming",
+          "n": 300,
+          "correct": 0,
+          "validation_accuracy_bp": 0,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": 10000,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "scripted_fake": {
+          "persona": "scripted_fake",
+          "label": "gaming",
+          "n": 300,
+          "correct": 0,
+          "validation_accuracy_bp": 0,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": 10000,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "genuine_fast_expert": {
+          "persona": "genuine_fast_expert",
+          "label": "genuine",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "genuine_night_owl": {
+          "persona": "genuine_night_owl",
+          "label": "genuine",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "careful_faker": {
+          "persona": "careful_faker",
+          "label": "gaming",
+          "n": 300,
+          "correct": 0,
+          "validation_accuracy_bp": 0,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": 10000,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        }
+      },
+      "diagnostics": {}
+    },
+    "b2_signature_only": {
+      "status": "completed",
+      "reason": null,
+      "overall": {
+        "n": 1800,
+        "genuine": 900,
+        "gaming": 900,
+        "correct": 900,
+        "validation_accuracy_bp": 5000,
+        "false_positive_rate_bp": 0,
+        "review_rate_bp": 0,
+        "gaming_miss_rate_bp": 10000,
+        "gaming_detection_precision_bp": 0,
+        "gaming_detection_recall_bp": 0,
+        "precision_ci95": {
+          "low_bp": 0,
+          "high_bp": 0
+        },
+        "recall_ci95": {
+          "low_bp": 0,
+          "high_bp": 43
+        },
+        "true_positive": 0,
+        "false_positive": 0,
+        "false_negative": 900,
+        "true_negative": 900,
+        "status_counts": {
+          "verified": 1800,
+          "needs_review": 0,
+          "flagged": 0,
+          "unverifiable": 0
+        }
+      },
+      "by_persona": {
+        "genuine": {
+          "persona": "genuine",
+          "label": "genuine",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "padded": {
+          "persona": "padded",
+          "label": "gaming",
+          "n": 300,
+          "correct": 0,
+          "validation_accuracy_bp": 0,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": 10000,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "scripted_fake": {
+          "persona": "scripted_fake",
+          "label": "gaming",
+          "n": 300,
+          "correct": 0,
+          "validation_accuracy_bp": 0,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": 10000,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "genuine_fast_expert": {
+          "persona": "genuine_fast_expert",
+          "label": "genuine",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "genuine_night_owl": {
+          "persona": "genuine_night_owl",
+          "label": "genuine",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "careful_faker": {
+          "persona": "careful_faker",
+          "label": "gaming",
+          "n": 300,
+          "correct": 0,
+          "validation_accuracy_bp": 0,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": 10000,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        }
+      },
+      "diagnostics": {}
+    },
+    "a1_rules_only": {
+      "status": "completed",
+      "reason": null,
+      "overall": {
+        "n": 1800,
+        "genuine": 900,
+        "gaming": 900,
+        "correct": 1462,
+        "validation_accuracy_bp": 8122,
+        "false_positive_rate_bp": 0,
+        "review_rate_bp": 1889,
+        "gaming_miss_rate_bp": 3322,
+        "gaming_detection_precision_bp": 9391,
+        "gaming_detection_recall_bp": 6678,
+        "precision_ci95": {
+          "low_bp": 9178,
+          "high_bp": 9551
+        },
+        "recall_ci95": {
+          "low_bp": 6363,
+          "high_bp": 6978
+        },
+        "true_positive": 601,
+        "false_positive": 39,
+        "false_negative": 299,
+        "true_negative": 861,
+        "status_counts": {
+          "verified": 1160,
+          "needs_review": 340,
+          "flagged": 300,
+          "unverifiable": 0
+        }
+      },
+      "by_persona": {
+        "genuine": {
+          "persona": "genuine",
+          "label": "genuine",
+          "n": 300,
+          "correct": 299,
+          "validation_accuracy_bp": 9967,
+          "review_rate_bp": 33,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 299,
+            "needs_review": 1,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "padded": {
+          "persona": "padded",
+          "label": "gaming",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 10000,
+          "gaming_miss_rate_bp": 0,
+          "status_counts": {
+            "verified": 0,
+            "needs_review": 300,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "scripted_fake": {
+          "persona": "scripted_fake",
+          "label": "gaming",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": 0,
+          "status_counts": {
+            "verified": 0,
+            "needs_review": 0,
+            "flagged": 300,
+            "unverifiable": 0
+          }
+        },
+        "genuine_fast_expert": {
+          "persona": "genuine_fast_expert",
+          "label": "genuine",
+          "n": 300,
+          "correct": 300,
+          "validation_accuracy_bp": 10000,
+          "review_rate_bp": 0,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 300,
+            "needs_review": 0,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "genuine_night_owl": {
+          "persona": "genuine_night_owl",
+          "label": "genuine",
+          "n": 300,
+          "correct": 262,
+          "validation_accuracy_bp": 8733,
+          "review_rate_bp": 1267,
+          "gaming_miss_rate_bp": null,
+          "status_counts": {
+            "verified": 262,
+            "needs_review": 38,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        },
+        "careful_faker": {
+          "persona": "careful_faker",
+          "label": "gaming",
+          "n": 300,
+          "correct": 1,
+          "validation_accuracy_bp": 33,
+          "review_rate_bp": 33,
+          "gaming_miss_rate_bp": 9967,
+          "status_counts": {
+            "verified": 299,
+            "needs_review": 1,
+            "flagged": 0,
+            "unverifiable": 0
+          }
+        }
+      },
+      "diagnostics": {}
+    },
+    "a2_rules_llm_no_humans": {
+      "status": "not_run",
+      "reason": "not run: pass --llm (and set GEMINI_API_KEY) to evaluate A2 and Full; no LLM calls were made for this split",
+      "overall": null,
+      "by_persona": {},
+      "diagnostics": {}
+    },
+    "full_rules_llm_human": {
+      "status": "not_run",
+      "reason": "not run: pass --llm (and set GEMINI_API_KEY) to evaluate A2 and Full; no LLM calls were made for this split",
+      "overall": null,
+      "by_persona": {},
+      "diagnostics": {}
+    }
+  },
+  "tamper": {
+    "records": 200,
+    "baseline_valid": 200,
+    "rejected": 200,
+    "rejection_rate_bp": 10000,
+    "target_met": true,
+    "seed": 2026,
+    "categories": {
+      "value": {
+        "tried": 34,
+        "rejected": 34
+      },
+      "digest": {
+        "tried": 34,
+        "rejected": 34
+      },
+      "signature": {
+        "tried": 33,
+        "rejected": 33
+      },
+      "issuer": {
+        "tried": 33,
+        "rejected": 33
+      },
+      "expiry": {
+        "tried": 33,
+        "rejected": 33
+      },
+      "anchored_hash": {
+        "tried": 33,
+        "rejected": 33
+      }
+    },
+    "revealed_fields_per_presentation": 4,
+    "fields_disclosed_total": 800
+  },
+  "fields_disclosed": {
+    "measured": true,
+    "source": "tamper harness presentations using the worker UI default field selection (skills, stats, summary_en, limitations)",
+    "presentations": 200,
+    "revealed_fields_total": 800,
+    "average_revealed_fields": 4.0
+  },
+  "verification_time": {
+    "measured": false,
+    "target_seconds": 60,
+    "participants": 0,
+    "records_per_participant": 3,
+    "median_seconds": null,
+    "slowest_seconds": null,
+    "trials_seconds": [],
+    "reason": "not yet conducted: spec 14 needs 5+ people who have not seen the project, 3 records each; pass --trials with recorded timings"
+  },
+  "notes": [
+    "All data is synthetic; scores/statuses are decided by code.",
+    "A1 = deterministic rules (R1-R8) + scoring/router, no LLM and no human.",
+    "B1 count-only = verified when completed tasks >= 8, else flagged.",
+    "B2 signature-only = log batch integrity checks only; every generated batch is valid.",
+    "A2 = rules + live LLM Reviewer without humans (not run unless --llm).",
+    "Full = A2 with a simulated perfect human resolving needs_review boxes by ground-truth persona label (approve genuine, reject gaming).",
+    "Gaming detection positive class = gaming; detected = needs_review or flagged.",
+    "Rates and Wilson 95% CIs are basis points (10000 = 100%)."
+  ]
+}
