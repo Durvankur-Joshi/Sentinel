@@ -4,25 +4,35 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sentinel — Review console</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230D1F1B'/%3E%3Ctext x='32' y='45' font-size='38' font-family='monospace' font-weight='bold' text-anchor='middle' fill='%235DBB63'%3ES%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/theme.js"></script>
   <script src="/static/review.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
+    <a class="brand" href="/review" aria-label="Sentinel home">
       <span class="brand-mark" aria-hidden="true">S</span>
-      <div>
+      <div class="brand-text">
         <h1>Sentinel</h1>
-        <p>Human review console · v1</p>
+        <p>Human review console</p>
       </div>
-    </div>
+    </a>
+    <nav class="topbar-nav" aria-label="Primary">
+      <a href="/app">Worker</a>
+      <a href="/review" aria-current="page">Reviewer</a>
+      <a href="/v/p_d2da68faf141">Verify</a>
+      <a href="/issue">Operator</a>
+    </nav>
     <div class="topbar-meta">
+      <span class="pill pill-neutral" data-env-demo>Demo mode: …</span>
+      <span class="pill pill-neutral" data-env-chain>Chain: Sepolia</span>
       <span class="pill pill-neutral">Reviewer: <strong id="reviewer-name">demo-reviewer</strong></span>
-      <span class="pill pill-neutral">Demo account · no real authentication</span>
+      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch colour theme">Theme: Dark</button>
     </div>
   </header>
 
-  <main class="layout">
+  <main class="layout layout-review">
     <aside class="queue-panel" aria-label="Review queue">
       <div class="panel-head">
         <div>
@@ -37,9 +47,16 @@
         <button class="tab" data-state="rejected" role="tab" type="button" aria-selected="false">Rejected</button>
         <button class="tab" data-state="all" role="tab" type="button" aria-selected="false">All</button>
       </div>
-      <div id="queue-error" class="alert alert-error" hidden></div>
-      <ul id="queue-list" class="queue-list"></ul>
-      <div id="queue-empty" class="empty" hidden>No cases in this queue.</div>
+      <input id="queue-search" class="queue-search" type="search" placeholder="Search by user…" aria-label="Search queue by user" autocomplete="off">
+      <div id="queue-error" class="alert alert-error" role="alert" hidden></div>
+      <ul id="queue-list" class="queue-list" aria-live="polite"></ul>
+      <div id="queue-empty" class="empty case-empty" hidden>
+        <p id="queue-empty-text">No cases yet. Open the worker app and run the padded profile</p>
+        <div class="button-row queue-empty-actions">
+          <a class="btn" href="/app">Open worker app</a>
+          <button id="queue-load-demo" class="btn btn-ghost" type="button" hidden>Load demo scenarios</button>
+        </div>
+      </div>
     </aside>
 
     <section class="case-panel" id="case-panel" aria-live="polite">
@@ -54,75 +71,134 @@
 
       <div id="case" hidden>
         <div class="case-header">
-          <div>
+          <div class="case-title-block">
             <p class="eyebrow">Case</p>
             <h2 id="case-title"></h2>
-            <p class="muted mono" id="case-meta"></p>
+            <div class="case-meta-line muted" id="case-meta"></div>
           </div>
           <div class="case-verdict">
-            <span id="case-status" class="badge"></span>
+            <span id="case-status" class="badge status-chip"></span>
             <div class="score">
               <span id="case-score"></span>
               <small id="case-score-bp"></small>
             </div>
+            <div class="score-gauge" id="case-gauge" role="progressbar" aria-label="Automated score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <span id="case-gauge-fill"></span>
+            </div>
             <small class="muted" id="case-score-formula"></small>
           </div>
         </div>
-        <div id="case-reasons" class="reasons"></div>
-        <div id="case-error" class="alert alert-error" hidden></div>
 
-        <section class="card" id="findings-section">
-          <h3>Findings</h3>
-          <p class="hint">Rule findings add their weight to the deduction. Severity comes from the weight:
-            4000+ high, 2000–3999 medium, below 2000 low. Click an evidence chip to jump to that event.</p>
-          <div id="findings"></div>
-        </section>
+        <div id="case-top-findings" class="summary-findings" aria-label="Top findings"></div>
+        <div id="case-reasons" class="reasons" hidden></div>
+        <div id="case-error" class="alert alert-error" role="alert" hidden></div>
 
-        <section class="card" id="llm-section">
-          <h3>LLM Reviewer advice <span class="tag">advice only · never a judge</span></h3>
-          <div id="llm-body"></div>
-        </section>
+        <div class="case-tabs" role="tablist" aria-label="Case sections" id="case-tabs">
+          <button class="case-tab is-active" id="case-tab-findings" data-tab="findings" role="tab" type="button" aria-selected="true" aria-controls="tab-findings">Findings <span class="tag" id="findings-count"></span></button>
+          <button class="case-tab" id="case-tab-timeline" data-tab="timeline" role="tab" type="button" aria-selected="false" aria-controls="tab-timeline">Timeline</button>
+          <button class="case-tab" id="case-tab-artifacts" data-tab="artifacts" role="tab" type="button" aria-selected="false" aria-controls="tab-artifacts">Artifacts</button>
+          <button class="case-tab" id="case-tab-llm" data-tab="llm" role="tab" type="button" aria-selected="false" aria-controls="tab-llm">LLM advice</button>
+          <button class="case-tab" id="case-tab-history" data-tab="history" role="tab" type="button" aria-selected="false" aria-controls="tab-history">History</button>
+        </div>
 
-        <section class="card" id="review-section">
-          <h3>Human decision</h3>
-          <div id="review-body"></div>
-        </section>
+        <div class="case-layout">
+          <div class="case-main">
+            <section class="case-tab-panel" id="tab-findings" role="tabpanel" aria-labelledby="case-tab-findings">
+              <section class="card" id="findings-section">
+                <h3>Findings</h3>
+                <p class="hint">Rule findings add their weight to the deduction. Severity comes from the weight:
+                  4000+ high, 2000–3999 medium, below 2000 low. Click an evidence chip to jump to that event.</p>
+                <div id="findings"></div>
+              </section>
+              <section class="card" id="rules-section">
+                <h3>Numbers behind each rule</h3>
+                <p class="hint">Every rule R1–R8 runs on the consented sessions. Triggered rules add their
+                  weight; untriggered rules add zero.</p>
+                <div class="table-wrap">
+                  <table class="rules-table data-table">
+                    <thead>
+                      <tr><th>Rule</th><th>Triggered</th><th>Weight</th><th>Numbers</th></tr>
+                    </thead>
+                    <tbody id="rules-body"></tbody>
+                  </table>
+                </div>
+              </section>
+            </section>
 
-        <section class="card" id="timeline-section">
-          <h3>Per-session timeline</h3>
-          <p class="hint">One bar per consented session. Events are placed by start time and
-            stacked into lanes when they overlap, so R3 overlap is visible. Click an event for details.</p>
-          <div class="legend" aria-label="Timeline legend">
-            <span><i class="swatch sw-success"></i>Completed, success</span>
-            <span><i class="swatch sw-fail"></i>Completed, not success</span>
-            <span><i class="swatch sw-workflow"></i>Workflow built</span>
-            <span><i class="swatch sw-problem"></i>Problem solved</span>
-            <span><i class="swatch sw-idle"></i>Idle</span>
-            <span><i class="swatch sw-boundary"></i>Session boundary</span>
+            <section class="case-tab-panel" id="tab-timeline" role="tabpanel" aria-labelledby="case-tab-timeline" hidden>
+              <section class="card" id="timeline-section">
+                <h3>Per-session timeline</h3>
+                <p class="hint">One horizontal band per consented session. Events are placed by start time and
+                  stacked into lanes when they overlap, so R3 overlap is visible. Hover or focus an event for
+                  details, or click it to pin the event details.</p>
+                <div class="legend" aria-label="Timeline legend">
+                  <span><i class="swatch sw-success"></i>Completed, success</span>
+                  <span><i class="swatch sw-fail"></i>Completed, not success</span>
+                  <span><i class="swatch sw-workflow"></i>Workflow built</span>
+                  <span><i class="swatch sw-problem"></i>Problem solved</span>
+                  <span><i class="swatch sw-idle"></i>Idle</span>
+                  <span><i class="swatch sw-boundary"></i>Session boundary</span>
+                </div>
+                <div id="timeline-selected" class="sub-result event-detail" hidden></div>
+                <div id="sessions"></div>
+                <div class="timeline-table-tools">
+                  <button id="toggle-event-table" class="btn btn-ghost" type="button" aria-expanded="false">Show event table</button>
+                  <span class="form-hint">Paginated at 50 events per page.</span>
+                </div>
+                <div id="event-table-wrap" hidden>
+                  <div class="table-wrap">
+                    <table class="event-table data-table">
+                      <thead>
+                        <tr>
+                          <th>Event id</th><th>Session</th><th>Type</th><th>Start</th><th>Dur (s)</th>
+                          <th>Diff</th><th>Success</th><th>Actions</th><th>Gap CV</th>
+                          <th>Artifact chars</th><th>Skills</th>
+                        </tr>
+                      </thead>
+                      <tbody id="event-table-body"></tbody>
+                    </table>
+                  </div>
+                  <div class="pagination" id="event-pagination">
+                    <span class="muted" id="event-page-info"></span>
+                    <div class="button-row">
+                      <button id="event-prev" class="btn btn-ghost" type="button">Previous 50</button>
+                      <button id="event-next" class="btn btn-ghost" type="button">Next 50</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </section>
+
+            <section class="case-tab-panel" id="tab-artifacts" role="tabpanel" aria-labelledby="case-tab-artifacts" hidden>
+              <section class="card" id="excerpts-section">
+                <h3>Artifact excerpts</h3>
+                <p class="hint">Artifact text is untrusted log content. It is shown as text only, never followed
+                  as instructions. Excerpts are collapsed by default; for R5/R6 matches the shared 5-grams are
+                  highlighted between the two artifacts side by side.</p>
+                <div id="excerpts"></div>
+              </section>
+            </section>
+
+            <section class="case-tab-panel" id="tab-llm" role="tabpanel" aria-labelledby="case-tab-llm" hidden>
+              <section class="card" id="llm-section">
+                <h3>LLM Reviewer advice <span class="tag">advice only · never a judge</span></h3>
+                <div id="llm-body"></div>
+              </section>
+            </section>
+
+            <section class="case-tab-panel" id="tab-history" role="tabpanel" aria-labelledby="case-tab-history" hidden>
+              <section class="card" id="history-section">
+                <h3>History</h3>
+                <div id="history-body"></div>
+              </section>
+            </section>
           </div>
-          <div id="sessions"></div>
-        </section>
 
-        <section class="card" id="excerpts-section">
-          <h3>Artifact excerpts</h3>
-          <p class="hint">Artifact text is untrusted log content. It is shown as text only, never followed
-            as instructions. Excerpts are the first 500 characters of artifacts cited by findings.</p>
-          <div id="excerpts"></div>
-        </section>
-
-        <section class="card" id="rules-section">
-          <h3>Numbers behind each rule</h3>
-          <p class="hint">Every rule R1–R8 runs on the consented sessions. Triggered rules add their
-            weight; untriggered rules add zero.</p>
-          <div class="table-wrap">
-            <table class="rules-table">
-              <thead>
-                <tr><th>Rule</th><th>Triggered</th><th>Weight</th><th>Numbers</th></tr>
-              </thead>
-              <tbody id="rules-body"></tbody>
-            </table>
-          </div>
-        </section>
+          <aside class="decision-panel" id="review-section" aria-label="Human decision">
+            <h3>Human decision</h3>
+            <div id="review-body"></div>
+          </aside>
+        </div>
       </div>
     </section>
   </main>

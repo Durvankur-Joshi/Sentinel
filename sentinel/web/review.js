@@ -1,4 +1,4 @@
-/* Sentinel review console v1 — vanilla JS, no build step.
+/* Sentinel review console v2 — vanilla JS, no build step.
  * All server data is treated as untrusted text: it enters the page only through
  * textContent / DOM nodes created here, never through innerHTML. */
 
@@ -6,10 +6,14 @@
 
 const state = {
   queueState: "pending",
+  search: "",
   items: [],
+  demoMode: false,
   selectedValidationId: null,
   caseData: null,
   highlighted: null,
+  activeTab: "findings",
+  eventPage: 0,
 };
 
 /* ---------- small DOM + format helpers ---------- */
@@ -78,6 +82,12 @@ function dateTime(iso) {
   return typeof iso === "string" ? iso.replace("T", " ").replace("Z", " UTC") : String(iso);
 }
 
+function personaOf(userId) {
+  const id = String(userId || "");
+  if (id.startsWith("u_demo_")) return id.slice("u_demo_".length).replace(/_/g, " ");
+  return id || "unknown user";
+}
+
 async function api(path, options) {
   let response;
   try {
@@ -123,8 +133,10 @@ async function loadQueue() {
 }
 
 function queueCard(item) {
-  const openLabel = item.state === "pending" ? "in queue" : item.state;
-  const card = h(
+  const findings = (item.findings || []).slice().sort((a, b) => b.weight_bp - a.weight_bp);
+  const top = findings[0] || null;
+  const openLabel = item.state === "pending" ? "waiting" : item.state;
+  return h(
     "button",
     {
       class: "queue-card",
@@ -141,7 +153,7 @@ function queueCard(item) {
     ),
     h("div", {
       class: "queue-meta",
-      text: `${item.user_id} · ${openLabel} · queued ${fmtAge(item.age_seconds)}`,
+      text: `${personaOf(item.user_id)} · ${openLabel} · ${fmtAge(item.age_seconds)}`,
     }),
     h(
       "div",
@@ -151,30 +163,36 @@ function queueCard(item) {
         class: "mini-tag",
         text: `${item.session_count} session${item.session_count === 1 ? "" : "s"}`,
       }),
-      (item.findings || []).map((finding) =>
-        h("span", {
-          class: `mini-tag${finding.weight_bp >= 4000 ? " tag-warn" : ""}`,
-          text: `${finding.rule_id} +${finding.weight_bp}`,
-        }),
-      ),
+      top
+        ? h("span", {
+            class: `mini-tag${top.severity === "high" ? " tag-warn" : ""}`,
+            text: `top: ${top.rule_id} ${top.severity} +${top.weight_bp}`,
+          })
+        : h("span", { class: "mini-tag", text: "no findings" }),
     ),
   );
-  return card;
 }
 
 function renderQueue(data) {
   const list = document.getElementById("queue-list");
   list.replaceChildren();
   const empty = document.getElementById("queue-empty");
-  const count = data.items.length;
+  const query = state.search.trim().toLowerCase();
+  const items = query
+    ? data.items.filter((item) => {
+        const haystack = `${item.user_id} ${item.display_name} ${personaOf(item.user_id)}`.toLowerCase();
+        return haystack.includes(query);
+      })
+    : data.items;
+  const count = items.length;
   document.getElementById("queue-summary").textContent =
-    `${count} case${count === 1 ? "" : "s"} · ${data.state}`;
+    `${count} case${count === 1 ? "" : "s"} · ${data.state}${query ? " · filtered" : ""}`;
   if (count === 0) {
     empty.hidden = false;
     return;
   }
   empty.hidden = true;
-  for (const item of data.items) list.appendChild(queueCard(item));
+  for (const item of items) list.appendChild(queueCard(item));
   markSelectedCard();
 }
 
@@ -192,6 +210,7 @@ function markSelectedCard() {
 async function selectCase(validationId) {
   state.selectedValidationId = validationId;
   state.highlighted = null;
+  state.eventPage = 0;
   markSelectedCard();
   const caseError = document.getElementById("case-error");
   caseError.hidden = true;
@@ -200,11 +219,24 @@ async function selectCase(validationId) {
   try {
     const data = await api(`/api/validations/${encodeURIComponent(validationId)}`);
     state.caseData = data;
+    setCaseTab("findings");
     renderCase(data);
   } catch (err) {
     caseError.textContent = `${err.code}: ${err.message}`;
     caseError.hidden = false;
   }
+}
+
+function setCaseTab(name) {
+  state.activeTab = name;
+  document.querySelectorAll("#case-tabs .case-tab").forEach((tab) => {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle("is-active", active);
+    tab.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  document.querySelectorAll(".case-tab-panel").forEach((panel) => {
+    panel.hidden = panel.id !== `tab-${name}`;
+  });
 }
 
 function renderCase(data) {
@@ -213,12 +245,19 @@ function renderCase(data) {
   document.getElementById("case-meta").textContent =
     `validation ${data.validation_id} · consent ${data.consent_id} · rules ${data.rules_version} · created ${dateTime(data.created_at)}`;
 
-  const statusBadge = document.getElementById("case-status");
-  statusBadge.className = `badge badge-${data.status}`;
-  statusBadge.textContent = data.status;
+  const statusChip = document.getElementById("case-status");
+  statusChip.className = `status-chip status-chip-${data.status}`;
+  statusChip.textContent = data.status;
 
+  const scoreBp = Number(data.score_bp ?? 0);
   document.getElementById("case-score").textContent = fmtBp(data.score_bp);
   document.getElementById("case-score-bp").textContent = `${data.score_bp} bp`;
+  const gauge = document.getElementById("case-gauge");
+  const fill = document.getElementById("case-gauge-fill");
+  gauge.setAttribute("aria-valuenow", String(Math.round(scoreBp / 100)));
+  gauge.classList.toggle("is-warn", scoreBp < 8000 && scoreBp >= 5000);
+  gauge.classList.toggle("is-bad", scoreBp < 5000);
+  fill.style.width = `${Math.max(0, Math.min(100, scoreBp / 100))}%`;
   const score = data.score || {};
   const capped = score.llm_capped ? ", LLM capped" : "";
   document.getElementById("case-score-formula").textContent =
@@ -241,13 +280,47 @@ function renderCase(data) {
     reasons.appendChild(h("ul", {}, reasonLines.map((text) => h("li", { text }))));
   }
 
+  renderTopFindings(data);
   renderFindings(data);
   renderLlm(data);
+  renderHistory(data);
   renderReview(data);
   renderSessions(data);
+  renderEventTable(data);
   renderExcerpts(data);
   renderRules(data);
 }
+
+function renderTopFindings(data) {
+  const wrap = document.getElementById("case-top-findings");
+  wrap.replaceChildren();
+  const findings = (data.findings || []).slice().sort((a, b) => b.weight_bp - a.weight_bp);
+  const countTag = document.getElementById("findings-count");
+  countTag.textContent = String(findings.length);
+  if (findings.length === 0) {
+    wrap.appendChild(
+      h("p", { class: "muted", text: "No automated findings: no rule triggered on the consented sessions." }),
+    );
+    return;
+  }
+  for (const finding of findings.slice(0, 3)) {
+    wrap.appendChild(
+      h(
+        "li",
+        {},
+        h("strong", { text: `${finding.rule_id} · ${finding.severity} (+${finding.weight_bp} bp): ` }),
+        finding.explanation,
+      ),
+    );
+  }
+  if (findings.length > 3) {
+    wrap.appendChild(h("li", { class: "muted", text: `+${findings.length - 3} more findings in the Findings tab.` }));
+  }
+}
+
+/* ---------- findings + evidence chips ---------- */
+
+const VISIBLE_CHIPS = 6;
 
 function renderFindings(data) {
   const wrap = document.getElementById("findings");
@@ -259,42 +332,74 @@ function renderFindings(data) {
     return;
   }
   for (const finding of data.findings) {
-    const refs = finding.evidence_refs || [];
-    const chips = refs.map((ref) =>
-      h("button", {
-        class: "evidence-chip",
-        type: "button",
-        dataset: { eventId: ref, evidence: "chip" },
-        title: "Show this event in the timeline",
-        text: ref,
-        onclick: () => highlightEvent(ref),
-      }),
-    );
-    const block = h(
-      "article",
-      { class: `finding severity-${finding.severity}` },
-      h(
-        "div",
-        { class: "finding-head" },
-        h("span", { class: "finding-title", text: `${finding.rule_id} · ${finding.title || ""}` }),
-        h("span", { class: `severity-chip severity-${finding.severity}`, text: finding.severity }),
-        h("span", { class: "finding-weight", text: `+${finding.weight_bp} bp deduction` }),
-      ),
-      h("p", { class: "finding-explanation", text: finding.explanation }),
-    );
-    if (chips.length > 0) {
-      block.appendChild(
-        h(
-          "div",
-          { class: "evidence-chips" },
-          h("span", { class: "form-hint", text: "Evidence:" }),
-          chips,
-        ),
-      );
-    }
-    wrap.appendChild(block);
+    wrap.appendChild(findingBlock(finding));
   }
 }
+
+function findingBlock(finding) {
+  const refs = finding.evidence_refs || [];
+  const block = h(
+    "article",
+    { class: `finding severity-${finding.severity}` },
+    h(
+      "div",
+      { class: "finding-head" },
+      h("span", { class: "finding-title", text: `${finding.rule_id} · ${finding.title || ""}` }),
+      h("span", { class: `severity-chip severity-${finding.severity}`, text: finding.severity }),
+      h("span", { class: "finding-weight", text: `+${finding.weight_bp} bp deduction` }),
+    ),
+    h("p", { class: "finding-explanation", text: finding.explanation }),
+  );
+  if (refs.length > 0) block.appendChild(evidenceChips(refs));
+  return block;
+}
+
+function evidenceChips(refs) {
+  const box = h("div", { class: "evidence-chips" });
+  box.appendChild(h("span", { class: "form-hint", text: "Evidence:" }));
+  const makeChip = (ref) =>
+    h("button", {
+      class: "evidence-chip",
+      type: "button",
+      dataset: { eventId: ref, evidence: "chip" },
+      title: "Jump to this event on the timeline",
+      text: ref,
+      onclick: () => highlightEvent(ref),
+    });
+  for (const ref of refs.slice(0, VISIBLE_CHIPS)) box.appendChild(makeChip(ref));
+  const rest = refs.slice(VISIBLE_CHIPS);
+  if (rest.length > 0) {
+    const more = h(
+      "button",
+      {
+        class: "evidence-more",
+        type: "button",
+        text: `+${rest.length} more`,
+        "aria-expanded": "false",
+      },
+    );
+    more.addEventListener("click", () => {
+      const expanded = more.dataset.expanded === "true";
+      if (expanded) {
+        for (const chip of Array.from(box.querySelectorAll(".evidence-chip")).slice(VISIBLE_CHIPS)) {
+          chip.remove();
+        }
+        more.textContent = `+${rest.length} more`;
+        more.dataset.expanded = "false";
+        more.setAttribute("aria-expanded", "false");
+      } else {
+        for (const ref of rest) box.insertBefore(makeChip(ref), more);
+        more.textContent = "Show fewer";
+        more.dataset.expanded = "true";
+        more.setAttribute("aria-expanded", "true");
+      }
+    });
+    box.appendChild(more);
+  }
+  return box;
+}
+
+/* ---------- LLM advice tab ---------- */
 
 function renderLlm(data) {
   const wrap = document.getElementById("llm-body");
@@ -307,7 +412,7 @@ function renderLlm(data) {
         h("strong", { text: "Not run." }),
         " ",
         data.llm_used
-          ? "The LLM Reviewer was invoked but returned no usable result; the score and status above come from the deterministic rules only."
+          ? "The LLM Reviewer was invoked but returned no usable result; the score and status come from the deterministic rules only."
           : `The LLM Reviewer was not used (${String(data.llm_skipped || "not triggered")}). This case was decided by deterministic rules only. Advice can only add findings or force human review: high +1500 bp, medium +700 bp, low +0, capped at 3000 bp.`,
       ),
     );
@@ -319,7 +424,7 @@ function renderLlm(data) {
       "div",
       { class: "notice" },
       h("strong", { text: "Advice, not a verdict." }),
-      " The score and status above were recomputed by code from every finding; the LLM can only add weight or force review.",
+      " The score and status were recomputed by code from every finding; the LLM can only add weight or force review.",
     ),
   );
   const summary = h("dl", { class: "review-summary" });
@@ -351,6 +456,54 @@ function renderLlm(data) {
     );
   }
 }
+
+/* ---------- history tab ---------- */
+
+function renderHistory(data) {
+  const wrap = document.getElementById("history-body");
+  wrap.replaceChildren();
+  const item = data.review_item;
+  const agent = data.agent || {};
+  const rows = [
+    ["Validation", data.validation_id],
+    ["Created", dateTime(data.created_at)],
+    ["Routed status", data.routed_status],
+    ["Effective status", data.status],
+    ["Score", `${fmtBp(data.score_bp)} (${data.score_bp} bp)`],
+    ["Rules version", data.rules_version],
+    [
+      "LLM Reviewer",
+      data.llm ? "ran (advice only)" : `not used (${String(data.llm_skipped || "not triggered")})`,
+    ],
+    [
+      "Evidence Agent",
+      `${agent.mode || "unknown"}${agent.fallback_used ? " (fallback)" : ""}`,
+    ],
+    ["Human reviewed", String(Boolean(data.reviewed))],
+    ["Review state", item ? item.state : "not in queue"],
+  ];
+  if (item && item.state !== "pending") {
+    rows.push(
+      ["Decision", item.decision],
+      ["Reviewer", item.reviewer || "—"],
+      ["Decided at", item.decided_at ? dateTime(item.decided_at) : "—"],
+      ["Note", item.note || ""],
+    );
+  }
+  const dl = h("dl", { class: "review-summary" });
+  for (const [label, value] of rows) {
+    dl.append(h("dt", { text: label }), h("dd", { text: String(value) }));
+  }
+  wrap.appendChild(dl);
+  wrap.appendChild(
+    h("p", {
+      class: "form-hint",
+      text: "Every decision is stored with the reviewer, the timestamp and the mandatory note. The LLM can never approve, reject or score a case: it only adds advice findings.",
+    }),
+  );
+}
+
+/* ---------- decision panel ---------- */
 
 function renderReview(data) {
   const wrap = document.getElementById("review-body");
@@ -400,12 +553,12 @@ function renderReview(data) {
         { class: "review-actions" },
         h("p", {
           class: "form-hint",
-          text: "Reviewer: demo-reviewer · Approving sets the validation to verified and reviewed=true. Rejecting sets it to flagged. A note is mandatory.",
+          text: "Approving sets the validation to verified and reviewed=true. Rejecting sets it to flagged. A note is mandatory.",
         }),
         h("label", { for: "note-input", text: "Decision note" }),
         textarea,
         formError,
-        h("div", { class: "button-row" }, approve, reject),
+        h("div", { class: "decision-buttons" }, approve, reject),
       ),
     );
     return;
@@ -413,10 +566,7 @@ function renderReview(data) {
 
   const summary = h("dl", { class: "review-summary" });
   summary.append(
-    h(
-      "dt",
-      { text: "Decision" },
-    ),
+    h("dt", { text: "Decision" }),
     h(
       "dd",
       {},
@@ -464,9 +614,12 @@ async function submitDecision(decision) {
     for (const button of buttons) if (button) button.disabled = false;
     return;
   }
+  if (window.SentinelUI) window.SentinelUI.toast(`Decision saved: ${decision}`);
   await loadQueue();
   await selectCase(state.selectedValidationId);
 }
+
+/* ---------- rules table ---------- */
 
 function renderRules(data) {
   const body = document.getElementById("rules-body");
@@ -489,17 +642,13 @@ function renderRules(data) {
           }),
         ),
         h("td", { class: "mono", text: rule.triggered ? `+${rule.weight_bp} bp` : "0" }),
-        h(
-          "td",
-          {},
-          metrics.length > 0 ? metrics : h("span", { class: "muted", text: "—" }),
-        ),
+        h("td", {}, metrics.length > 0 ? metrics : h("span", { class: "muted", text: "—" })),
       ),
     );
   }
 }
 
-/* ---------- timeline + events ---------- */
+/* ---------- timeline tab ---------- */
 
 function eventClass(event) {
   if (event.type === "session_start" || event.type === "session_end") return "ev-boundary";
@@ -529,6 +678,41 @@ function statPill(label, value, warn) {
   );
 }
 
+function allEvents(data) {
+  const rows = [];
+  for (const session of data.sessions || []) {
+    for (const event of session.events || []) {
+      rows.push({ session, event });
+    }
+  }
+  return rows;
+}
+
+function showEventDetail(event) {
+  const box = document.getElementById("timeline-selected");
+  box.replaceChildren();
+  box.appendChild(h("strong", { text: `${event.event_id} · ${event.type}` }));
+  box.appendChild(
+    h("p", {
+      text: `Start ${dateTime(event.started_at)} · duration ${fmtDuration(event.duration_s)} · difficulty d${event.difficulty}` +
+        (event.success === null || event.success === undefined
+          ? ""
+          : ` · ${event.success ? "success" : "not success"}`) +
+        (event.actions === null || event.actions === undefined
+          ? ""
+          : ` · ${event.actions} actions`) +
+        (event.gap_cv_milli === null || event.gap_cv_milli === undefined
+          ? ""
+          : ` · gap CV ${event.gap_cv_milli} ms`) +
+        (event.artifact_chars ? ` · artifact ${event.artifact_chars} chars` : ""),
+    }),
+  );
+  if ((event.skill_tags || []).length > 0) {
+    box.appendChild(h("p", { text: `Skills: ${event.skill_tags.join(", ")}` }));
+  }
+  box.hidden = false;
+}
+
 function sessionCard(session) {
   const events = (session.events || []).slice().sort((a, b) => {
     const diff = Date.parse(a.started_at) - Date.parse(b.started_at);
@@ -554,7 +738,11 @@ function sessionCard(session) {
   });
   const laneCount = Math.max(1, laneEnds.length);
   const trackHeight = laneCount * 16 + 10;
-  const track = h("div", { class: "timeline", role: "img", "aria-label": `Timeline for session ${session.session_id}` });
+  const track = h("div", {
+    class: "timeline",
+    role: "img",
+    "aria-label": `Timeline for session ${session.session_id}`,
+  });
   track.style.height = `${trackHeight}px`;
   for (const { event, startMs, endMs, lane } of placed) {
     const leftPct = Math.min(100, Math.max(0, ((startMs - t0) / spanMs) * 100));
@@ -564,7 +752,20 @@ function sessionCard(session) {
       class: `timeline-event ${eventClass(event)}`,
       dataset: { eventId: event.event_id },
       title: eventTitle(event),
-      onclick: () => highlightEvent(event.event_id),
+      tabindex: "0",
+      role: "button",
+      "aria-label": eventTitle(event),
+      onclick: () => {
+        highlightEvent(event.event_id);
+        showEventDetail(event);
+      },
+      onkeydown: (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          highlightEvent(event.event_id);
+          showEventDetail(event);
+        }
+      },
     });
     segment.style.left = `${leftPct}%`;
     segment.style.width = `${widthPct}%`;
@@ -591,51 +792,6 @@ function sessionCard(session) {
     (session.skills || []).map((skill) => h("span", { class: "stat-pill", text: `skill: ${skill}` })),
   );
 
-  const rows = placed.map(({ event }) =>
-    h(
-      "tr",
-      {
-        class: "event-row clickable",
-        dataset: { eventId: event.event_id },
-        onclick: () => highlightEvent(event.event_id),
-      },
-      h("td", { text: event.event_id }),
-      h("td", { text: event.type }),
-      h("td", { text: clock(event.started_at) }),
-      h("td", { text: String(event.duration_s) }),
-      h("td", { text: `d${event.difficulty}` }),
-      h("td", {
-        text: event.success === null || event.success === undefined ? "—" : event.success ? "yes" : "no",
-      }),
-      h("td", { text: event.actions === null || event.actions === undefined ? "—" : String(event.actions) }),
-      h("td", { text: event.gap_cv_milli === null || event.gap_cv_milli === undefined ? "—" : String(event.gap_cv_milli) }),
-      h("td", { text: String(event.artifact_chars) }),
-      h("td", { text: (event.skill_tags || []).join(", ") }),
-    ),
-  );
-  const table = h(
-    "table",
-    { class: "event-table" },
-    h(
-      "thead",
-      {},
-      h(
-        "tr",
-        {},
-        ["Event id", "Type", "Start", "Dur (s)", "Diff", "Success", "Actions", "Gap CV", "Artifact chars", "Skills"].map((label) =>
-          h("th", { text: label }),
-        ),
-      ),
-    ),
-    h("tbody", {}, rows),
-  );
-  const details = h(
-    "details",
-    { class: "event-details" },
-    h("summary", { text: `Event table (${events.length} events)` }),
-    h("div", { class: "table-wrap" }, table),
-  );
-
   return h(
     "article",
     { class: "session-card" },
@@ -655,7 +811,6 @@ function sessionCard(session) {
       h("span", { text: clock(session.start) }),
       h("span", { text: clock(session.end) }),
     )),
-    details,
   );
 }
 
@@ -670,7 +825,141 @@ function renderSessions(data) {
   for (const session of sessions) wrap.appendChild(sessionCard(session));
 }
 
-/* ---------- excerpts ---------- */
+/* ---------- paginated event table ---------- */
+
+const EVENT_PAGE_SIZE = 50;
+
+function renderEventTable(data) {
+  const body = document.getElementById("event-table-body");
+  const rows = allEvents(data)
+    .slice()
+    .sort((a, b) => {
+      const diff = Date.parse(a.event.started_at) - Date.parse(b.event.started_at);
+      return diff !== 0 ? diff : a.event.seq - b.event.seq;
+    });
+  const pages = Math.max(1, Math.ceil(rows.length / EVENT_PAGE_SIZE));
+  if (state.eventPage >= pages) state.eventPage = pages - 1;
+  const start = state.eventPage * EVENT_PAGE_SIZE;
+  const pageRows = rows.slice(start, start + EVENT_PAGE_SIZE);
+
+  body.replaceChildren();
+  for (const { session, event } of pageRows) {
+    body.appendChild(
+      h(
+        "tr",
+        {
+          class: "event-row clickable",
+          dataset: { eventId: event.event_id },
+          onclick: () => highlightEvent(event.event_id),
+        },
+        h("td", { text: event.event_id }),
+        h("td", { text: session.session_id }),
+        h("td", { text: event.type }),
+        h("td", { text: clock(event.started_at) }),
+        h("td", { text: String(event.duration_s) }),
+        h("td", { text: `d${event.difficulty}` }),
+        h("td", {
+          text:
+            event.success === null || event.success === undefined
+              ? "—"
+              : event.success
+                ? "yes"
+                : "no",
+        }),
+        h("td", {
+          text: event.actions === null || event.actions === undefined ? "—" : String(event.actions),
+        }),
+        h("td", {
+          text:
+            event.gap_cv_milli === null || event.gap_cv_milli === undefined
+              ? "—"
+              : String(event.gap_cv_milli),
+        }),
+        h("td", { text: String(event.artifact_chars) }),
+        h("td", { text: (event.skill_tags || []).join(", ") }),
+      ),
+    );
+  }
+  document.getElementById("event-page-info").textContent =
+    rows.length === 0
+      ? "No events"
+      : `Events ${start + 1}–${Math.min(start + EVENT_PAGE_SIZE, rows.length)} of ${rows.length} · page ${state.eventPage + 1} of ${pages}`;
+  document.getElementById("event-prev").disabled = state.eventPage === 0;
+  document.getElementById("event-next").disabled = state.eventPage >= pages - 1;
+}
+
+/* ---------- artifacts tab: collapsed excerpts + shared 5-grams ---------- */
+
+const SHINGLE_SIZE = 5;
+
+function shinglesOf(text) {
+  const words = (String(text).match(/\w+/g) || []).slice(0, 500);
+  const set = new Set();
+  for (let i = 0; i + SHINGLE_SIZE <= words.length; i += 1) {
+    set.add(words.slice(i, i + SHINGLE_SIZE).join("\u001f"));
+  }
+  return set;
+}
+
+/* Build a DOM rendering of `text` with every word that takes part in a
+ * shared 5-gram wrapped in <mark class="match">. Untrusted text stays in
+ * textContent nodes; nothing is parsed as HTML. */
+function markedText(text, shared) {
+  const pre = h("pre", { class: "excerpt-text" });
+  const words = [];
+  const pattern = /\w+/g;
+  let match;
+  let last = 0;
+  while ((match = pattern.exec(text)) !== null) {
+    words.push({ start: match.index, end: match.index + match[0].length, token: match[0] });
+  }
+  const inMatch = new Array(words.length).fill(false);
+  for (let i = 0; i + SHINGLE_SIZE <= words.length; i += 1) {
+    const key = words.slice(i, i + SHINGLE_SIZE).map((w) => w.token).join("\u001f");
+    if (shared.has(key)) {
+      for (let j = i; j < i + SHINGLE_SIZE; j += 1) inMatch[j] = true;
+    }
+  }
+  let cursor = 0;
+  words.forEach((word, index) => {
+    if (word.start > cursor) pre.appendChild(document.createTextNode(text.slice(cursor, word.start)));
+    if (inMatch[index]) {
+      const mark = document.createElement("mark");
+      mark.className = "match";
+      mark.textContent = word.token;
+      pre.appendChild(mark);
+    } else {
+      pre.appendChild(document.createTextNode(word.token));
+    }
+    cursor = word.end;
+  });
+  if (cursor < text.length) pre.appendChild(document.createTextNode(text.slice(cursor)));
+  return pre;
+}
+
+function excerptDetails(excerpt, shared) {
+  const details = h("details", {
+    class: "excerpt-details",
+    dataset: { eventId: excerpt.event_id },
+  });
+  const head = h("summary", {}, `${excerpt.event_id} `, excerpt.artifact_sha
+    ? h("span", { class: "excerpt-sha", text: `sha256 ${excerpt.artifact_sha.slice(0, 16)}… ` })
+    : null, excerpt.truncated ? "(first 500 characters)" : "(full text)");
+  details.appendChild(head);
+  details.appendChild(markedText(excerpt.text, shared));
+  details.appendChild(
+    h("div", { class: "button-row" },
+      h("button", {
+        class: "evidence-chip",
+        type: "button",
+        text: "Show in timeline",
+        title: "Jump to this event on the timeline",
+        onclick: () => highlightEvent(excerpt.event_id),
+      }),
+    ),
+  );
+  return details;
+}
 
 function renderExcerpts(data) {
   const wrap = document.getElementById("excerpts");
@@ -685,34 +974,96 @@ function renderExcerpts(data) {
     );
     return;
   }
-  for (const excerpt of excerpts) {
+
+  const byEvent = new Map(excerpts.map((excerpt) => [excerpt.event_id, excerpt]));
+  const shingleSets = new Map(excerpts.map((excerpt) => [excerpt.event_id, shinglesOf(excerpt.text)]));
+
+  // Side-by-side compare blocks for R5 (duplicates) and R6 (copied work).
+  // Only the strongest few pairs get a block: one finding can cite dozens of
+  // events, and every pair would be quadratic noise, not insight.
+  const MAX_COMPARE_BLOCKS = 3;
+  const compareRules = new Set(["R5", "R6"]);
+  const compared = new Set();
+  const compareBlocks = [];
+  const compareFindings = (data.findings || [])
+    .filter((finding) => compareRules.has(String(finding.rule_id || "").toUpperCase()))
+    .sort((a, b) => b.weight_bp - a.weight_bp);
+  let hiddenPairs = 0;
+  for (const finding of compareFindings) {
+    if (compareBlocks.length >= MAX_COMPARE_BLOCKS) break;
+    const refs = (finding.evidence_refs || []).filter((ref) => byEvent.has(ref));
+    for (let i = 0; i < refs.length && compareBlocks.length < MAX_COMPARE_BLOCKS; i += 1) {
+      for (let j = i + 1; j < refs.length && compareBlocks.length < MAX_COMPARE_BLOCKS; j += 1) {
+        const key = [refs[i], refs[j]].sort().join("|");
+        if (compared.has(key)) continue;
+        compared.add(key);
+        compareBlocks.push(compareBlock(finding, refs[i], refs[j], byEvent, shingleSets));
+      }
+    }
+  }
+  for (const finding of compareFindings) {
+    const refs = (finding.evidence_refs || []).filter((ref) => byEvent.has(ref));
+    for (let i = 0; i < refs.length; i += 1) {
+      for (let j = i + 1; j < refs.length; j += 1) {
+        const key = [refs[i], refs[j]].sort().join("|");
+        if (!compared.has(key)) {
+          compared.add(key);
+          hiddenPairs += 1;
+        }
+      }
+    }
+  }
+  for (const block of compareBlocks) wrap.appendChild(block);
+  if (hiddenPairs > 0) {
     wrap.appendChild(
+      h("p", {
+        class: "form-hint",
+        text: `+${hiddenPairs} more matching pair${hiddenPairs === 1 ? "" : "s"} not shown side by side. Every cited artifact below highlights the words it shares with another artifact.`,
+      }),
+    );
+  }
+
+  // Everything collapsed by default.
+  for (const excerpt of excerpts) {
+    const shared = new Set();
+    for (const other of excerpts) {
+      if (other.event_id === excerpt.event_id) continue;
+      for (const key of shingleSets.get(excerpt.event_id) || []) {
+        if (shingleSets.get(other.event_id)?.has(key)) shared.add(key);
+      }
+    }
+    wrap.appendChild(excerptDetails(excerpt, shared));
+  }
+}
+
+function compareBlock(finding, leftId, rightId, byEvent, shingleSets) {
+  const left = byEvent.get(leftId);
+  const right = byEvent.get(rightId);
+  const leftSet = shingleSets.get(leftId) || new Set();
+  const rightSet = shingleSets.get(rightId) || new Set();
+  const shared = new Set([...leftSet].filter((key) => rightSet.has(key)));
+  const grid = h("div", { class: "compare-grid" });
+  for (const excerpt of [left, right]) {
+    grid.appendChild(
       h(
-        "article",
-        { class: "excerpt-card", dataset: { eventId: excerpt.event_id } },
-        h(
-          "div",
-          { class: "excerpt-head" },
-          h("span", { class: "excerpt-id", text: excerpt.event_id }),
-          excerpt.artifact_sha
-            ? h("span", { class: "excerpt-sha", text: `sha256 ${excerpt.artifact_sha.slice(0, 16)}…` })
-            : null,
-          h("button", {
-            class: "evidence-chip",
-            type: "button",
-            text: "Show in timeline",
-            title: "Jump to this event on the timeline",
-            onclick: () => highlightEvent(excerpt.event_id),
-          }),
-          h("span", {
-            class: "tag",
-            text: excerpt.truncated ? "first 500 characters" : "full text",
-          }),
-        ),
-        h("pre", { class: "excerpt-text", text: excerpt.text }),
+        "div",
+        { class: "compare-col" },
+        h("p", { class: "excerpt-id", text: excerpt.event_id }),
+        markedText(excerpt.text, shared),
       ),
     );
   }
+  return h(
+    "details",
+    { class: "excerpt-details compare-details", open: true },
+    h(
+      "summary",
+      {},
+      h("strong", { text: `${finding.rule_id} match: ${leftId} ↔ ${rightId}` }),
+      ` · ${shared.size} shared 5-gram${shared.size === 1 ? "" : "s"} highlighted in both texts`,
+    ),
+    grid,
+  );
 }
 
 /* ---------- evidence highlight ---------- */
@@ -720,33 +1071,25 @@ function renderExcerpts(data) {
 function highlightEvent(eventId) {
   if (!eventId) return;
   state.highlighted = eventId;
+  setCaseTab("timeline");
   let firstTimeline = null;
-  document.querySelectorAll(".timeline-event, .event-row, .excerpt-card").forEach((node) => {
+  document.querySelectorAll(".timeline-event, .event-row, .excerpt-details").forEach((node) => {
     const match = node.dataset.eventId === eventId;
     node.classList.toggle("is-highlighted", match);
     if (!match) return;
     if (node.classList.contains("timeline-event") && !firstTimeline) firstTimeline = node;
-    if (node.classList.contains("event-row")) {
-      const details = node.closest("details");
-      if (details) details.open = true;
-    }
   });
   document.querySelectorAll(".evidence-chip[data-evidence='chip']").forEach((chip) => {
     chip.classList.toggle("is-active", chip.dataset.eventId === eventId);
   });
   if (firstTimeline) {
     firstTimeline.scrollIntoView({ behavior: "smooth", block: "center" });
-    return;
   }
-  const excerpt = Array.from(document.querySelectorAll(".excerpt-card")).find(
-    (node) => node.dataset.eventId === eventId,
-  );
-  if (excerpt) excerpt.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 /* ---------- boot ---------- */
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   document.querySelectorAll("#queue-tabs .tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       state.queueState = tab.dataset.state;
@@ -758,9 +1101,63 @@ document.addEventListener("DOMContentLoaded", () => {
       loadQueue();
     });
   });
+
+  const search = document.getElementById("queue-search");
+  search.addEventListener("input", () => {
+    state.search = search.value;
+    if (state.items) {
+      renderQueue({ state: state.queueState, items: state.items });
+    }
+  });
+
   document.getElementById("refresh-queue").addEventListener("click", async () => {
     await loadQueue();
     if (state.selectedValidationId) await selectCase(state.selectedValidationId);
   });
-  loadQueue();
+
+  document.querySelectorAll("#case-tabs .case-tab").forEach((tab) => {
+    tab.addEventListener("click", () => setCaseTab(tab.dataset.tab));
+  });
+
+  const toggleTable = document.getElementById("toggle-event-table");
+  toggleTable.addEventListener("click", () => {
+    const wrap = document.getElementById("event-table-wrap");
+    const open = !wrap.hidden;
+    wrap.hidden = open;
+    toggleTable.textContent = open ? "Show event table" : "Hide event table";
+    toggleTable.setAttribute("aria-expanded", String(!open));
+  });
+  document.getElementById("event-prev").addEventListener("click", () => {
+    state.eventPage = Math.max(0, state.eventPage - 1);
+    if (state.caseData) renderEventTable(state.caseData);
+  });
+  document.getElementById("event-next").addEventListener("click", () => {
+    state.eventPage += 1;
+    if (state.caseData) renderEventTable(state.caseData);
+  });
+
+  // Demo-mode seeding button in the empty state.
+  const loadDemo = document.getElementById("queue-load-demo");
+  try {
+    const config = await api("/api/config/demo");
+    state.demoMode = Boolean(config.demo_mode);
+  } catch (_err) {
+    state.demoMode = false;
+  }
+  loadDemo.hidden = !state.demoMode;
+  loadDemo.addEventListener("click", async () => {
+    loadDemo.disabled = true;
+    try {
+      await api("/api/demo/seed", { method: "POST" });
+      if (window.SentinelUI) window.SentinelUI.toast("Demo scenarios loaded");
+      await loadQueue();
+    } catch (err) {
+      if (window.SentinelUI) {
+        window.SentinelUI.toast(`Could not load demo scenarios: ${err.message}`, "error");
+      }
+    }
+    loadDemo.disabled = false;
+  });
+
+  await loadQueue();
 });
