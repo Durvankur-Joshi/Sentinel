@@ -42,6 +42,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from sentinel.anchor import AnchorError, JsonRpcClient, anchor_record, chain_config
+from sentinel.claims import (
+    MAX_FILE_BYTES,
+    ClaimsError,
+    check_claims,
+    extract_resume_text,
+    sample_resumes,
+)
 from sentinel.config import Settings, get_settings
 from sentinel.consent import ConsentError, create_consent
 from sentinel.db import open_database, session_scope
@@ -278,6 +285,22 @@ _PRESENTER_STATUS = {
 
 def _raise_presenter_error(exc: PresenterError) -> NoReturn:
     raise ApiError(_PRESENTER_STATUS.get(exc.code, 422), exc.code, str(exc))
+
+
+_CLAIMS_STATUS = {
+    "validation_not_found": 404,
+    "evidence_not_trusted": 409,
+    "unsupported_file_type": 415,
+    "file_too_large": 413,
+    "too_many_pages": 422,
+    "no_readable_text": 422,
+    "unreadable_file": 422,
+    "empty_resume": 422,
+}
+
+
+def _raise_claims_error(exc: ClaimsError) -> NoReturn:
+    raise ApiError(_CLAIMS_STATUS.get(exc.code, 422), exc.code, str(exc))
 
 
 _ANCHOR_STATUS = {
@@ -545,6 +568,72 @@ def create_app(
                 404, "validation_not_found", f"validation {validation_id!r} does not exist"
             )
         return _validation_payload(db, validation)
+
+    @app.get("/api/claims/samples")
+    def claims_samples() -> dict[str, Any]:
+        """Synthetic sample resumes for the "Use sample resume" picker."""
+        return {"samples": sample_resumes()}
+
+    @app.post("/api/claims/check")
+    async def claims_check(
+        request: Request,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Compare resume claims with verified work logs; never stores the resume."""
+        content_type = request.headers.get("content-type", "").lower()
+        validation_id: Any = None
+        text: Any = None
+        upload_name: str | None = None
+        upload_bytes: bytes | None = None
+        if content_type.startswith("multipart/form-data"):
+            try:
+                form = await request.form()
+            except Exception as exc:
+                raise ApiError(422, "invalid_request", "could not read the form upload") from exc
+            validation_id = form.get("validation_id")
+            text = form.get("text")
+            upload = form.get("file")
+            if upload is not None and hasattr(upload, "read"):
+                upload_name = getattr(upload, "filename", None) or ""
+                upload_bytes = await upload.read(MAX_FILE_BYTES + 1)
+            await form.close()
+        elif content_type.startswith("application/json"):
+            try:
+                payload = await request.json()
+            except Exception as exc:
+                raise ApiError(422, "invalid_request", "request body is not valid JSON") from exc
+            if not isinstance(payload, dict):
+                raise ApiError(422, "invalid_request", "request body must be a JSON object")
+            validation_id = payload.get("validation_id")
+            text = payload.get("text")
+        else:
+            raise ApiError(
+                415,
+                "unsupported_media_type",
+                "send JSON {validation_id, text} or multipart form data with a file",
+            )
+        if not isinstance(validation_id, str) or not validation_id.strip():
+            raise ApiError(422, "invalid_request", "validation_id is required")
+        resume_text: str
+        try:
+            if upload_bytes is not None:
+                resume_text = extract_resume_text(upload_name or "", upload_bytes)
+            elif isinstance(text, str):
+                resume_text = text
+            else:
+                raise ClaimsError(
+                    "empty_resume", "provide pasted resume text or a .pdf, .docx or .txt file"
+                )
+            result = check_claims(
+                db,
+                validation_id=validation_id,
+                text=resume_text,
+                settings=app.state.settings,
+                client=app.state.llm_client,
+            )
+        except ClaimsError as exc:
+            _raise_claims_error(exc)
+        return result
 
     @app.get("/api/review/queue")
     def review_queue(

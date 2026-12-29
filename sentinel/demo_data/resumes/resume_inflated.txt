@@ -1,0 +1,15 @@
+Meera Placeholder
+Email: meera.placeholder@example.invalid
+Phone: not provided
+
+Summary
+Experienced data scientist claiming senior-level skills (this is a synthetic,
+deliberately inflated sample resume for the Sentinel demo; all details are
+invented).
+
+Skills
+- Python (advanced): machine learning pipelines and production services.
+- SQL (advanced): query tuning and warehouse design.
+- Machine learning (advanced): model training and deployment.
+- JavaScript (advanced): full-stack dashboards.
+- Ruby on Rails (advanced): web applications.

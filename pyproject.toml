@@ -19,6 +19,9 @@ dependencies = [
     "numpy>=1.26",
     "qrcode>=7.4",
     "web3>=7.0",
+    "pypdf>=4",
+    "python-docx>=1",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
@@ -32,7 +35,7 @@ dev = [
 include = ["sentinel*"]
 
 [tool.setuptools.package-data]
-sentinel = ["web/*"]
+sentinel = ["web/*", "demo_data/resumes/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

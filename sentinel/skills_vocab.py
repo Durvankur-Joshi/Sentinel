@@ -43,7 +43,7 @@ CANONICAL_SKILLS: Final[tuple[str, ...]] = (
     "cloud",
 )
 
-_ALIASES: Final[dict[str, str]] = {
+ALIASES: Final[dict[str, str]] = {
     # python
     "py": "python",
     "python3": "python",
@@ -110,7 +110,7 @@ def _clean(name: str) -> str:
 
 
 _ALIAS_LOOKUP: Final[dict[str, str]] = {
-    _clean(alias): tag for alias, tag in _ALIASES.items()
+    _clean(alias): tag for alias, tag in ALIASES.items()
 }
 for _tag in CANONICAL_SKILLS:
     _ALIAS_LOOKUP.setdefault(_clean(_tag), _tag)
@@ -132,6 +132,7 @@ def is_canonical(name: str) -> bool:
 
 
 __all__ = [
+    "ALIASES",
     "CANONICAL_SKILLS",
     "GENERATOR_SKILLS",
     "is_canonical",
