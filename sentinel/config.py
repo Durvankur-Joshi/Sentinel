@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # Issuer identity (spec 7.2).
     issuer: str = "sentinel-demo"
 
+    # Demo-only endpoints and buttons (improvement spec section 4).
+    sentinel_demo_mode: bool = False
+
     # Web3 (Sepolia testnet only; see spec section 9).
     chain_id: int = 11155111
     chain_name: str = "Sepolia"

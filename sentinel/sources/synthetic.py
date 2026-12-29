@@ -33,6 +33,10 @@ _PROFILES: dict[str, dict[str, str]] = {
         "display_name": "Tara Placeholder",
         "college": "Model Institute of Technology",
     },
+    "unverifiable": {
+        "display_name": "Nisha Tampered",
+        "college": "Sample State University",
+    },
 }
 
 

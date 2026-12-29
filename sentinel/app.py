@@ -45,6 +45,7 @@ from sentinel.anchor import AnchorError, JsonRpcClient, anchor_record, chain_con
 from sentinel.config import Settings, get_settings
 from sentinel.consent import ConsentError, create_consent
 from sentinel.db import open_database, session_scope
+from sentinel.demo import persona_catalog, seed_demo
 from sentinel.features import session_summaries_for_user
 from sentinel.generator.mock_signer import MockRingsSigner
 from sentinel.generator.personas import PERSONAS, batch_id_for, generate_batch
@@ -432,6 +433,31 @@ def create_app(
         body["seed"] = seed
         return body
 
+    @app.get("/api/demo/personas")
+    def demo_personas() -> dict[str, Any]:
+        """Scenario cards for the worker app: id, title and one-sentence description."""
+        return {"personas": persona_catalog()}
+
+    @app.post("/api/demo/seed")
+    def demo_seed(
+        request: Request,
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, Any]:
+        """Seed the four demo scenarios (demo mode only, idempotent)."""
+        if not app.state.settings.sentinel_demo_mode:
+            raise ApiError(
+                403,
+                "demo_mode_disabled",
+                "demo seeding is disabled; set SENTINEL_DEMO_MODE=true in .env to enable it",
+            )
+        return seed_demo(
+            db,
+            settings=app.state.settings,
+            signer=_signer_for(request.app),
+            issuer_key=_issuer_key_for(request.app),
+            holder_key=_holder_key_for(request.app),
+        )
+
     @app.get("/api/users/{user_id}/sessions")
     def user_sessions(
         user_id: str,
@@ -754,6 +780,15 @@ def create_app(
             return chain_config(app.state.settings, WEB_DIR)
         except AnchorError as exc:
             _raise_anchor_error(exc)
+
+    @app.get("/api/config/demo")
+    def get_demo_config() -> dict[str, Any]:
+        """Demo-mode flag plus chain config, so pages show or hide demo-only controls."""
+        try:
+            chain = chain_config(app.state.settings, WEB_DIR)
+        except AnchorError as exc:
+            _raise_anchor_error(exc)
+        return {"demo_mode": bool(app.state.settings.sentinel_demo_mode), "chain": chain}
 
     @app.get("/.well-known/issuer.json", include_in_schema=False)
     def well_known_issuer(request: Request) -> dict[str, Any]:
