@@ -24,6 +24,7 @@ const state = {
   hideable: [],
   eventsById: {},
   pollTimer: null,
+  claimSamples: [],
 };
 
 /* ---------- DOM + format helpers (same pattern as review.js) ---------- */
@@ -283,6 +284,7 @@ function hideDownstreamSections() {
     "step-check",
     "step-result",
     "step-share",
+    "step-claims",
     "run-result",
     "run-agent",
     "record-actions",
@@ -306,6 +308,7 @@ function hideDownstreamSections() {
   $("share-status").textContent = "";
   $("issue-record").disabled = false;
   $("issue-record").textContent = "Issue record";
+  resetClaimSection();
 }
 
 async function loadPersona(persona, button) {
@@ -507,6 +510,7 @@ async function giveConsent(event) {
       toggle("share-controls", false);
       $("record-result").hidden = true;
       $("share-result").hidden = true;
+      resetClaimSection();
       setStep(3);
       scrollToSection("step-check");
     } catch (error) {
@@ -778,9 +782,11 @@ function renderResult(detail) {
 
   if (detail.status === "verified") {
     toggle("step-share", true);
+    toggle("step-claims", true);
     setStep(5);
   } else {
     toggle("step-share", false);
+    toggle("step-claims", false);
     setStep(4);
     if (detail.status === "needs_review") startPolling();
   }
@@ -1254,6 +1260,180 @@ async function renderCard(link) {
   }
 }
 
+/* ---------- step 6: compare with resume ---------- */
+
+const CLAIM_STATUS = {
+  supported: { label: "Supported", className: "badge-verified" },
+  partly_supported: { label: "Partly supported", className: "badge-needs_review" },
+  no_evidence: { label: "No evidence in these logs", className: "badge-neutral" },
+  not_covered: { label: "Not covered by Sentinel's logs", className: "badge-not_covered" },
+};
+
+function levelLabel(level) {
+  const labels = {
+    beginner: "Beginner",
+    intermediate: "Intermediate",
+    advanced: "Advanced",
+    unspecified: "Not stated",
+  };
+  return labels[level] || level || "—";
+}
+
+function resetClaimSection() {
+  toggle("step-claims", false);
+  if ($("claim-result")) $("claim-result").hidden = true;
+  clearError("claim-error");
+  if ($("claim-status")) $("claim-status").textContent = "";
+  if ($("claim-file")) $("claim-file").value = "";
+  if ($("claim-file-name")) $("claim-file-name").textContent = "";
+  if ($("claim-text")) $("claim-text").value = "";
+}
+
+async function loadClaimSamples() {
+  try {
+    const data = await api("/api/claims/samples");
+    state.claimSamples = Array.isArray(data.samples) ? data.samples : [];
+  } catch {
+    state.claimSamples = [];
+  }
+  const select = $("sample-resume");
+  const button = $("use-sample-resume");
+  if (!select || !button) return;
+  select.textContent = "";
+  if (!state.claimSamples.length) {
+    select.appendChild(h("option", { value: "", text: "Samples unavailable" }));
+    button.disabled = true;
+    return;
+  }
+  button.disabled = false;
+  for (const sample of state.claimSamples) {
+    select.appendChild(
+      h("option", { value: sample.id, text: sample.title || sample.id }),
+    );
+  }
+}
+
+function useSampleResume() {
+  clearError("claim-error");
+  const select = $("sample-resume");
+  const sample = state.claimSamples.find((item) => item.id === select.value);
+  if (!sample) {
+    showError("claim-error", "No sample resume is available right now.");
+    return;
+  }
+  const fileInput = $("claim-file");
+  if (fileInput) fileInput.value = "";
+  $("claim-file-name").textContent = "";
+  $("claim-text").value = sample.text;
+  $("claim-status").textContent = `Loaded “${sample.title || sample.id}”. Press “Check claims”.`;
+  $("claim-text").focus();
+}
+
+function claimFileChanged() {
+  clearError("claim-error");
+  const input = $("claim-file");
+  const file = input.files && input.files[0];
+  $("claim-file-name").textContent = file ? `Selected: ${file.name}` : "";
+  if (file) $("claim-status").textContent = "";
+}
+
+function renderClaimResult(body) {
+  const counts = body.counts || {};
+  const claims = Array.isArray(body.claims) ? body.claims : [];
+  const total = claims.length;
+  const summary = $("claim-summary");
+  summary.textContent = "";
+  summary.append(
+    h(
+      "p",
+      {},
+      h("strong", { text: `${total} skill claim${total === 1 ? "" : "s"} compared.` }),
+      ` ${counts.supported || 0} supported · ${counts.partly_supported || 0} partly supported · ` +
+        `${counts.no_evidence || 0} no evidence in these logs · ${counts.not_covered || 0} not covered by Sentinel's logs.`,
+    ),
+  );
+  $("claim-note").textContent = body.note || "";
+
+  const rows = $("claim-rows");
+  rows.textContent = "";
+  for (const claim of claims) {
+    const info = CLAIM_STATUS[claim.status] || {
+      label: claim.status || "Unknown",
+      className: "badge-neutral",
+    };
+    const quoteCell = h("td", {});
+    if (claim.quote) {
+      quoteCell.appendChild(
+        h(
+          "details",
+          { class: "claim-quote" },
+          h("summary", { text: "Show quote" }),
+          h("p", { text: claim.quote }),
+        ),
+      );
+    } else {
+      quoteCell.textContent = "—";
+    }
+    rows.appendChild(
+      h(
+        "tr",
+        {},
+        h("td", {}, h("strong", { text: claim.skill || "" })),
+        h("td", { text: levelLabel(claim.stated_level) }),
+        h("td", { text: claim.evidence_level ? levelLabel(claim.evidence_level) : "—" }),
+        h("td", { text: String(Number(claim.events) || 0) }),
+        h("td", {}, h("span", { class: `badge ${info.className}`, text: info.label })),
+        quoteCell,
+      ),
+    );
+  }
+  toggle("claim-empty", claims.length === 0);
+  toggle("claim-table-wrap", claims.length > 0);
+  $("claim-result").hidden = false;
+  toggle("step-claims", true);
+  setStep(6);
+}
+
+async function runClaimCheck(event) {
+  clearError("claim-error");
+  if (!state.validationId) {
+    showError("claim-error", "Run a check first so there is verified work to compare with.");
+    return;
+  }
+  const fileInput = $("claim-file");
+  const file = fileInput.files && fileInput.files[0];
+  const text = $("claim-text").value;
+  if (!file && !text.trim()) {
+    showError("claim-error", "Choose a resume file or paste resume text first.");
+    return;
+  }
+  const button = event && event.currentTarget ? event.currentTarget : $("check-claims");
+  $("claim-status").textContent = "Reading the resume and comparing claims…";
+  $("claim-result").hidden = true;
+  await busy(button, "Checking claims…", async () => {
+    try {
+      let body;
+      if (file) {
+        const form = new FormData();
+        form.append("validation_id", state.validationId);
+        form.append("file", file, file.name);
+        body = await api("/api/claims/check", { method: "POST", body: form });
+      } else {
+        body = await api("/api/claims/check", {
+          method: "POST",
+          body: JSON.stringify({ validation_id: state.validationId, text }),
+        });
+      }
+      renderClaimResult(body);
+      $("claim-status").textContent = "";
+      scrollToSection("step-claims");
+    } catch (error) {
+      $("claim-status").textContent = "";
+      showError("claim-error", `Could not check the claims — ${error.message}`);
+    }
+  });
+}
+
 /* ---------- restore from URL query ---------- */
 
 async function restoreFromUrl() {
@@ -1375,8 +1555,13 @@ function boot() {
   $("revoke-record").addEventListener("click", revokeRecord);
   $("summary-lang").addEventListener("change", loadSummary);
   $("create-presentation").addEventListener("click", createPresentation);
+  $("claim-file").addEventListener("change", claimFileChanged);
+  $("use-sample-resume").addEventListener("click", useSampleResume);
+  $("check-claims").addEventListener("click", runClaimCheck);
   setStep(1);
-  Promise.all([loadConfig(), loadPersonas()]).then(() => restoreFromUrl());
+  Promise.all([loadConfig(), loadPersonas(), loadClaimSamples()]).then(() =>
+    restoreFromUrl(),
+  );
 }
 
 document.addEventListener("DOMContentLoaded", boot);

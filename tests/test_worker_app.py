@@ -35,7 +35,10 @@ def test_worker_app_has_stepper_sections_states_and_url_sync(
             "Check",
             "Result",
             "Issue and share",
+            "Compare with resume",
             "Load demo scenarios",
+            "Use sample resume",
+            "processed in memory",
         ):
             assert label in html
         for node_id in (
@@ -52,6 +55,14 @@ def test_worker_app_has_stepper_sections_states_and_url_sync(
             "agent-log",
             "summary-box",
             "share-card",
+            "step-claims",
+            "claim-file",
+            "claim-text",
+            "sample-resume",
+            "use-sample-resume",
+            "check-claims",
+            "claim-result",
+            "claim-privacy",
         ):
             assert f'id="{node_id}"' in html, node_id
         script = client.get("/static/app.js")
@@ -67,6 +78,11 @@ def test_worker_app_has_stepper_sections_states_and_url_sync(
             "/api/records",
             "/api/presentations",
             "/api/summary/",
+            "/api/claims/check",
+            "/api/claims/samples",
+            "Partly supported",
+            "Not covered by Sentinel's logs",
+            "No evidence in these logs",
             "Backed by verified work",
             "Sent to a human reviewer",
             "Not enough trustworthy evidence",

@@ -33,6 +33,7 @@
         <li data-step="3"><span class="step-num">3</span><span class="step-label">Check</span></li>
         <li data-step="4"><span class="step-num">4</span><span class="step-label">Result</span></li>
         <li data-step="5"><span class="step-num">5</span><span class="step-label">Issue and share</span></li>
+        <li data-step="6"><span class="step-num">6</span><span class="step-label">Compare with resume</span></li>
       </ol>
     </nav>
 
@@ -206,6 +207,68 @@
           </div>
           <div id="share-card" class="share-card-slot"></div>
         </div>
+      </div>
+    </section>
+
+    <section class="card" id="step-claims" hidden aria-labelledby="step-claims-title">
+      <h3 id="step-claims-title">6 · Compare with resume</h3>
+      <p class="hint">Upload a resume or paste its text. Sentinel extracts the skills the resume
+        <em>claims</em> and compares each one with your verified work logs. It never decides whether a
+        resume is genuine, and missing logs are not proof that a claim is false.</p>
+      <div class="limitations-box">
+        <strong>Privacy</strong>
+        <p class="muted" id="claim-privacy">Your file and its full text are processed in memory and are
+          not stored. Only the extracted claims (skill, claimed level and a short quote) are used to
+          show this comparison.</p>
+      </div>
+      <div id="claim-error" class="alert alert-error" role="alert" hidden></div>
+      <div class="claim-inputs">
+        <div class="claim-input-block">
+          <label for="claim-file"><strong>Upload a resume</strong></label>
+          <span class="form-hint">PDF, DOCX or TXT, up to 2 MB and 20 pages. Scanned PDFs have no
+            readable text (no OCR).</span>
+          <input id="claim-file" type="file" accept=".pdf,.docx,.txt">
+          <span id="claim-file-name" class="muted"></span>
+        </div>
+        <div class="claim-input-block">
+          <label for="sample-resume"><strong>Or try a fake sample</strong></label>
+          <span class="form-hint">All samples are invented; they contain no real personal data.</span>
+          <div class="row claim-sample-row">
+            <select id="sample-resume" aria-label="Sample resume"></select>
+            <button id="use-sample-resume" class="btn btn-ghost" type="button">Use sample resume</button>
+          </div>
+        </div>
+      </div>
+      <div class="claim-paste">
+        <label for="claim-text"><strong>Or paste resume text</strong></label>
+        <textarea id="claim-text" rows="7" placeholder="Paste the resume text here…"></textarea>
+      </div>
+      <div class="row">
+        <button id="check-claims" class="btn" type="button">Check claims</button>
+        <span id="claim-status" class="muted" role="status"></span>
+      </div>
+      <div id="claim-result" hidden>
+        <div id="claim-summary" class="sub-result"></div>
+        <p id="claim-note" class="muted"></p>
+        <div id="claim-empty" class="empty" hidden>No skill claims were found in that text. Try another
+          resume or paste the skills section.</div>
+        <div id="claim-table-wrap" class="table-wrap" hidden>
+          <table class="rules-table claims-table">
+            <thead>
+              <tr>
+                <th scope="col">Skill</th>
+                <th scope="col">Claimed level</th>
+                <th scope="col">Verified level</th>
+                <th scope="col">Events</th>
+                <th scope="col">Status</th>
+                <th scope="col">Resume quote</th>
+              </tr>
+            </thead>
+            <tbody id="claim-rows"></tbody>
+          </table>
+        </div>
+        <p class="hint">Absence of logs is not proof of a false claim. A skill outside Sentinel's
+          vocabulary is shown neutrally: Sentinel simply does not check it.</p>
       </div>
     </section>
   </main>

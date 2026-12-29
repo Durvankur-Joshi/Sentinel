@@ -1822,3 +1822,112 @@ details.more-events summary {
     max-width: 110px;
   }
 }
+
+/* ---------- Claim check (step 6) ---------- */
+
+.badge-neutral {
+  background: #f2f4f7;
+  color: #475467;
+}
+
+.badge-not_covered {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #475467;
+}
+
+.claim-inputs {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  margin: 12px 0;
+}
+
+.claim-input-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.claim-input-block input[type="file"] {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 7px 9px;
+}
+
+.claim-sample-row {
+  align-items: center;
+  margin-top: 2px;
+}
+
+.claim-sample-row select {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+  min-width: 0;
+  padding: 7px 9px;
+}
+
+.claim-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.claim-paste textarea {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+  min-height: 120px;
+  padding: 9px 11px;
+  resize: vertical;
+  width: 100%;
+}
+
+.claim-paste textarea:focus {
+  border-color: var(--teal);
+  outline: 2px solid rgba(15, 118, 110, 0.2);
+}
+
+.claims-table td {
+  vertical-align: top;
+}
+
+.claims-table .badge {
+  text-transform: none;
+  white-space: normal;
+}
+
+.claim-quote summary {
+  color: var(--teal);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.claim-quote p {
+  background: #f8fafc;
+  border-left: 3px solid var(--line);
+  font-size: 12.5px;
+  margin-top: 5px;
+  max-width: 280px;
+  overflow-wrap: anywhere;
+  padding: 5px 8px;
+}
+
+#claim-summary {
+  margin-bottom: 4px;
+}
+
+#claim-summary p {
+  font-size: 13.5px;
+}
+
+#claim-result .hint {
+  margin-top: 10px;
+}
