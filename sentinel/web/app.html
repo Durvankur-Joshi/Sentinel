@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sentinel — Worker check</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230D1F1B'/%3E%3Ctext x='32' y='45' font-size='38' font-family='monospace' font-weight='bold' text-anchor='middle' fill='%235DBB63'%3ES%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/theme.js"></script>
   <script src="/static/card.js" defer></script>
   <script src="/static/app.js" defer></script>
   <!-- html-to-image, pinned exact version, only used for the optional PNG download -->
@@ -12,16 +14,24 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
+    <a class="brand" href="/review" aria-label="Sentinel home">
       <span class="brand-mark" aria-hidden="true">S</span>
-      <div>
+      <div class="brand-text">
         <h1>Sentinel</h1>
-        <p>Worker check · demo</p>
+        <p>Worker check · synthetic demo</p>
       </div>
-    </div>
+    </a>
+    <nav class="topbar-nav" aria-label="Primary">
+      <a href="/app" aria-current="page">Worker</a>
+      <a href="/review">Reviewer</a>
+      <a href="/v/p_d2da68faf141">Verify</a>
+      <a href="/issue">Operator</a>
+    </nav>
     <div class="topbar-meta">
-      <span class="pill pill-neutral">Backend plays the wallet in this prototype</span>
-      <a class="pill pill-neutral" href="/review">Review console →</a>
+      <span class="pill pill-neutral" data-env-demo>Demo mode: …</span>
+      <span class="pill pill-neutral" data-env-chain>Chain: Sepolia</span>
+      <span class="pill pill-neutral">Backend plays the wallet</span>
+      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch colour theme">Theme: Dark</button>
     </div>
   </header>
 
