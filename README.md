@@ -4,7 +4,7 @@
 
 Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem Statement 4, sponsored by Rings (The Painsparc Company). It turns a worker's consented, signed work-session logs into a signed, privacy-preserving skill record, anchored by hash on Ethereum Sepolia, which an employer can verify in the browser in under 60 seconds.
 
-> **Status: D1 Foundations, D2 Validation, D3 Records, D4 Web3 and D5 Agents + LLM complete.** Evaluation and packaging are built in later phases (see [Build status](#build-status)). Live LLM calls need `GEMINI_API_KEY`; without it the Evidence Agent uses its deterministic fallback and summaries use fixed templates (all D5 tests use fake Gemini clients and never touch the network). The Sepolia deployment step needs operator credentials (throwaway wallet + RPC URL) in `.env`; contract, flow and verifier are tested against mocked receipts/RPC.
+> **Status: D1 Foundations, D2 Validation, D3 Records, D4 Web3, D5 Agents + LLM and D6 Evaluation complete.** Packaging and submission are built in D7 (see [Build status](#build-status)). Live LLM calls need `GEMINI_API_KEY`; without it the Evidence Agent uses its deterministic fallback and summaries use fixed templates (all D5 tests use fake Gemini clients and never touch the network). D6's frozen test split ran the deterministic systems (B1/B2/A1) and the tamper test; the live LLM ablations (A2/Full) and the external timed verification trials were not run — see [What D6 delivers](#what-d6-delivers) for the honest reasons and how to run them. The Sepolia deployment step needs operator credentials (throwaway wallet + RPC URL) in `.env`; contract, flow and verifier are tested against mocked receipts/RPC.
 
 ## What the demo must make obvious
 
@@ -37,7 +37,7 @@ Sentinel (formerly ProofMark) is the prototype for Incursion 2027, Problem State
 | D3 | Record builder; selective disclosure; holder-bound presentations; verifier page; card + QR; expiry + revocation | **Done** |
 | D4 | `SentinelRegistry.sol` + Hardhat tests; Sepolia deploy; `/issue` + MetaMask; anchor API with receipt check; verifier chain row | **Done** (deploy needs operator `.env`) |
 | D5 | Evidence agent + deterministic fallback; LLM reviewer + injection fixture; Summary Agent (EN + HI/MR) | **Done** |
-| D6 | Hard-case personas; tune on dev; one frozen run on test; baselines + ablations; timed verification trials | Not started |
+| D6 | Hard-case personas; tune on dev; one frozen run on test; baselines + ablations; timed verification trials | **Done** (A2/Full and timed human trials not run; reasons documented) |
 | D7 | README, demo rehearsal, video, submission | Not started |
 
 ## Setup
@@ -166,13 +166,58 @@ CI (`.github/workflows/ci.yml`) runs ruff, pytest on Python 3.11/3.12/3.13, the 
 
 ### Development-set status (seeds 0–99, 100 batches per persona)
 
-| Persona | Router status | Score | Rules triggered |
-|---|---|---|---|
-| `genuine` | 100/100 `verified` | 8500 | R8 only (1500) |
-| `padded` | 100/100 `needs_review` | 4000 | R4 (2000) + R6 (4000) |
-| `scripted_fake` | 100/100 `flagged` | 0 | R1, R2, R4, R6, R7 |
+| Persona | Ground truth | Router status | Score | Rules triggered |
+|---|---|---|---|---|
+| `genuine` | genuine | 100/100 `verified` | 8500 | R8 only (1500) |
+| `padded` | gaming | 100/100 `needs_review` | 4000 | R4 (2000) + R6 (4000) |
+| `scripted_fake` | gaming | 100/100 `flagged` | 0 | R1, R2, R4, R6, R7 |
+| `genuine_fast_expert` | genuine | 100/100 `verified` | 9970 avg | R8 on 2/100 |
+| `genuine_night_owl` | genuine | 87 `verified` / 13 `needs_review` | 8175 avg | R8 on all 100; R7 on 13/100 |
+| `careful_faker` | gaming | 100/100 `verified` | 9940 avg | R6 weak on 4/100 (still `verified`) |
 
-Dev seeds 0–99 exist for tuning only; test seeds 1000+ stay frozen for D6. This table is the deterministic rules + router result with no API key configured: the Evidence Agent takes its deterministic fallback (all rules on all consented sessions, same output shape), and the LLM Reviewer is skipped (`no_api_key`) because the genuine score 8500 is in the review band and padded has R6, while scripted fake is already `flagged`. Tests mock the LLM Reviewer with fake clients; D6 evaluates with configured models.
+Dev seeds 0–99 exist for tuning only; test seeds 1000–1299 are frozen for D6 and were run once after the code was committed. This table is the deterministic rules + router result with no API key configured: the Evidence Agent takes its deterministic fallback (all rules on all consented sessions, same output shape), and the LLM Reviewer is skipped (`no_api_key`) because the genuine score 8500 is in the review band and padded has R6, while scripted fake is already `flagged`. Tests mock the LLM Reviewer with fake clients.
+
+## What D6 delivers
+
+- **Hard-case personas** (`sentinel/generator/personas.py`, fictional profiles in `sentinel/sources/synthetic.py`):
+  - `genuine_fast_expert` — 6–9 sessions, durations 115–180% of R2 minimums, natural gap CVs 400–900, 25–90 actions, difficulty 2–4, focused skills; tests false positives.
+  - `genuine_night_owl` — 5–8 evening/night sessions starting 20:00–23:59; about 10% of seeds contain one 19–21 h continuous cram session so R7's stretch rule is exercised honestly (those seeds go to review, which is reported as a genuine false-positive cost, not hidden).
+  - `careful_faker` — 10–14 sessions with legal durations, jittered timing (gap CV 500–1100), varied genuine-style artifacts, one idle event per session and difficulty-1 share kept under 70%; rules alone are expected to miss it.
+- **Evaluation package** (`sentinel/eval/`): `metrics.py` (basis-point rates, Wilson 95% CIs, per-persona breakdown, trial summary), `run_eval.py` (B1 count-only, B2 signature-only, A1 rules-only, optional `--llm` A2 rules + LLM and Full rules + LLM + human oracle, frozen test split, committed JSON), `tamper.py` (200-record tamper harness), `results/test.json`.
+- **Command:** `python -m sentinel.eval.run_eval --split dev` (or `--split test --out sentinel/eval/results/test.json`). `--llm` adds A2/Full using `GEMINI_API_KEY`; `--trials times.json` attaches recorded verification timings.
+- **Frozen test run:** seeds 1000–1299 per persona, 1800 cases total, `rules_version` `2026.12-a`, evaluated commit `92cfc50ae3ac7f2aaee030a254d1314d5d2b8481`, committed in `sentinel/eval/results/test.json`. Parameters were tuned on dev only; the test split was run once after the harness was committed and not rerun after seeing results.
+
+### Frozen test results (seeds 1000–1299, 300 per persona; rates in %, CIs in bp)
+
+| System | Validation accuracy | False-positive rate | Review rate | Gaming miss rate | Gaming detection precision (95% CI) | Gaming detection recall (95% CI) |
+|---|---|---|---|---|---|---|
+| B1 count-only (≥8 completed tasks) | 50.00% | 0.00% | 0.00% | 100.00% | 0.00% (0.00–0.00) | 0.00% (0.00–0.43) |
+| B2 signature-only | 50.00% | 0.00% | 0.00% | 100.00% | 0.00% (0.00–0.00) | 0.00% (0.00–0.43) |
+| A1 rules only | 81.22% | 0.00% | 18.89% | 33.22% | 93.91% (91.78–95.51) | 66.78% (63.63–69.78) |
+| A2 rules + LLM, no humans | **not run** | — | — | — | — | — |
+| Full rules + LLM + human | **not run** | — | — | — | — | — |
+
+Per-persona A1 results on test:
+
+| Persona | Label | `verified` | `needs_review` | `flagged` | Validation accuracy | Review rate | Gaming miss rate |
+|---|---|---|---|---|---|---|---|
+| `genuine` | genuine | 299 | 1 | 0 | 99.67% | 0.33% | — |
+| `padded` | gaming | 0 | 300 | 0 | 100.00% | 100.00% | 0.00% |
+| `scripted_fake` | gaming | 0 | 0 | 300 | 100.00% | 0.00% | 0.00% |
+| `genuine_fast_expert` | genuine | 300 | 0 | 0 | 100.00% | 0.00% | — |
+| `genuine_night_owl` | genuine | 262 | 38 | 0 | 87.33% | 12.67% | — |
+| `careful_faker` | gaming | 299 | 1 | 0 | 0.33% | 0.33% | 99.67% |
+
+Honest reading of the numbers:
+
+- **Careful faker is not caught by rules alone:** 299 of 300 careful-faker batches verified (gaming miss rate 99.67%). That is the intended hard case: the rules reduce gaming to timing/volume/text regularities and do not reliably detect a patient faker. Its only test catch was one `needs_review` route.
+- **Night owl false positives are review traffic, not flags:** 13.00% of night-owl batches (38/300) were routed to human review by R7, and one plain `genuine` batch also reached review; none were `flagged` or `unverifiable`, so the strict false-positive rate (genuine ending flagged/unverifiable) is 0.00%. Those review cases still cost reviewer time (18.89% overall review rate).
+- **Rules catch padded and scripted fake reliably:** 300/300 padded go to review and 300/300 scripted fakes are flagged; the pooled recall is 66.78% because the careful faker is mostly missed.
+- **Baselines confirm the problem is not just signature validity:** every generated batch is validly signed and has ≥8 completed tasks, so B1 and B2 verify every gaming case (100% gaming miss rate, 50% accuracy).
+- **A2 (rules + live LLM, no humans) and Full (A2 + human oracle) were not run on the frozen split.** The configured primary model (`gemini-3.7-flash`) returned `503 UNAVAILABLE` in an earlier smoke test and the `gemini-3.5-flash` fallback took 13–41 s per simple call; ~900–1000 LLM calls at that latency is impractical for this environment. The harness supports `--llm` and is tested with a fake LLM client that exercises A2's forced-review path and the Full human-oracle resolution; the frozen JSON records both as `not_run` with the reason. No numbers were invented for them. Re-run `python -m sentinel.eval.run_eval --split test --llm` when a responsive model is configured.
+- **Tamper detection: 200/200 rejected (100%), target met.** 200 real signed records were issued and each presented with the worker UI's default four revealed fields (`skills`, `stats`, `summary_en`, `limitations`); all 200 unedited copies verified, then one deterministic edit per record across six categories was applied: value 34/34, digest 34/34, signature byte 33/33, issuer 33/33, expiry 33/33, anchored hash 33/33 rejected. The anchored-hash category compares the tampered on-chain hash with the record hash recomputed from `sha256(canon({payload, signature}))`, the same check the verifier's chain row performs.
+- **Average revealed fields per presentation: 4.0** (the worker UI default selection, measured over the 200 tamper-harness presentations: 800 disclosed fields / 200 presentations).
+- **Verification time: not measured in the frozen JSON** (`measured: false`). Spec 14 needs 5+ people new to the project verifying 3 records each; that requires external participants and cannot be done by the coding agent. The `--trials` option accepts per-participant timing lists and computes median and slowest times; fill it after the rehearsal and regenerate/update the results file. Do not treat the 60 s target as demonstrated until then.
 
 ## [ASSUMPTION]s made so far
 
@@ -236,6 +281,18 @@ D5 additions:
 - **Summary endpoint errors/availability:** `available` lists the languages present in the stored disclosures (`en`, then `hi`, `mr`); a pre-D5 or partial record without the requested language returns 404 `summary_not_found`. All three languages are generated for every new record even when one language falls back to its template.
 - **UI summary scope:** the `/app` summary panel displays the fixed limitations text returned by the API; the share card and verifier show only the fields the worker chose to reveal (including both hi/mr texts when `summary_hi|mr` is revealed). No new CDN scripts were added in D5.
 
+D6 additions:
+
+- **B1 count-only baseline** has no spec definition, so `[ASSUMPTION]` it verifies when a batch has ≥8 completed work events (`task_completed`, `workflow_built`, `problem_solved`) and flags otherwise; every synthetic persona clears 8, so B1 verifies all 1800 test cases.
+- **B2 signature-only baseline** runs the existing log integrity checks (batch signature, hash chain, timestamps, artifact hashes) and verifies if all pass, else `unverifiable`; every generated batch is properly signed.
+- **Gaming-detection positive class** is "gaming persona detected" where detected = `needs_review` or `flagged`; precision/recall use Wilson 95% intervals in basis points. **Validation accuracy** counts genuine reaching `verified` and gaming ending `flagged`/`needs_review` as correct. **False-positive rate** counts genuine ending `flagged` or `unverifiable` over all genuine (genuine ending `needs_review` is counted in review rate, not FPR); **review rate** is all cases ending `needs_review`; **gaming miss rate** is gaming reaching `verified`.
+- **Full system human oracle:** spec 14 asks for rules + LLM + human but the evaluation cannot recruit a human reviewer; `[ASSUMPTION]` Full simulates a perfect human who resolves every `needs_review` box to `verified` for genuine personas and `flagged` for gaming personas, using the ground-truth label. This measures the ceiling of human review, not real reviewer behaviour. Full is only computed when `--llm` runs.
+- **A2/Full frozen test numbers are not run.** The configured Gemini endpoint was unavailable/slow in this environment (primary 503, fallback 13–41 s per simple call), making ~900+ live calls impractical. The fake-LLM tests verify the harness logic (forced review, audit-free evaluation, human oracle) without network; the results JSON records `not_run` with the reason.
+- **Tamper harness details:** 200 records are issued in an in-memory DB from one consented genuine batch at fixed `EVAL_NOW = 2026-12-29T12:00:00Z`, presented with the UI's four default fields and 60-minute TTL, and each tampering edit is deterministic from seed 2026. The anchored-hash edit is tested by recomputing the expected `sha256(canon({payload, signature}))` (same as D4) rather than calling Sepolia; the chain row itself is covered by the offline Node cross-check and contract tests.
+- **Revealed fields metric** uses the four default revealed fields (`skills`, `stats`, `summary_en`, `limitations`) from the 200 tamper presentations; user-selected field counts in live demos may differ.
+- **Timed verification trials:** left `measured: false` in the committed results because no external participants were available; rerun with `--trials` after the user study. The trial summarizer requires ≥5 participants with exactly 3 timings each.
+- **Test-split freeze:** the committed results were generated once from commit `92cfc50` (before the results and README commits) and the test seeds were not rerun or tuned against afterwards.
+
 ## Privacy and data notes
 
 - All logs, names, colleges and artifacts are synthetic and generated locally.
@@ -252,4 +309,4 @@ The full limitations list lives in spec section 16 and will be repeated here in 
 
 ## Repository layout
 
-Matches spec section 12 with the `sentinel/` package name. D1 adds `sentinel/schemas.py` and `sentinel/constants.py` for boundary models and shared protocol constants. D2 adds `sentinel/features.py`, `sentinel/consent.py`, `sentinel/validation.py`, `sentinel/review.py`, `sentinel/scoring.py`, `sentinel/router.py`, `sentinel/rules/` and `sentinel/web/` (the review console). D3 adds `sentinel/issuer.py`, `sentinel/presenter.py`, `sentinel/verifier.py` and the worker/verifier pages plus `canon.js`/`card.js` in `sentinel/web/`. D4 adds `sentinel/anchor.py`, `sentinel/web/chain.js`, `issue.html`/`issue.js`/`config.json`, and `contracts/` (`SentinelRegistry.sol`, Hardhat tests, deploy script, config). D5 adds `sentinel/orchestrator.py`, `sentinel/tools.py`, `sentinel/agent.py`, `sentinel/llm_review.py`, `sentinel/summary.py`, tests `test_orchestrator.py`, `test_agent.py`, `test_llm_review.py`, `test_summary.py`, `test_api_d5.py` plus `tests/fakes.py` and `tests/fixtures/injection_artifact.txt`. `sentinel/eval/`, `docs/` and later modules arrive in their phases.
+Matches spec section 12 with the `sentinel/` package name. D1 adds `sentinel/schemas.py` and `sentinel/constants.py` for boundary models and shared protocol constants. D2 adds `sentinel/features.py`, `sentinel/consent.py`, `sentinel/validation.py`, `sentinel/review.py`, `sentinel/scoring.py`, `sentinel/router.py`, `sentinel/rules/` and `sentinel/web/` (the review console). D3 adds `sentinel/issuer.py`, `sentinel/presenter.py`, `sentinel/verifier.py` and the worker/verifier pages plus `canon.js`/`card.js` in `sentinel/web/`. D4 adds `sentinel/anchor.py`, `sentinel/web/chain.js`, `issue.html`/`issue.js`/`config.json`, and `contracts/` (`SentinelRegistry.sol`, Hardhat tests, deploy script, config). D5 adds `sentinel/orchestrator.py`, `sentinel/tools.py`, `sentinel/agent.py`, `sentinel/llm_review.py`, `sentinel/summary.py`, tests `test_orchestrator.py`, `test_agent.py`, `test_llm_review.py`, `test_summary.py`, `test_api_d5.py` plus `tests/fakes.py` and `tests/fixtures/injection_artifact.txt`. D6 adds `sentinel/eval/` (`__init__.py`, `metrics.py`, `run_eval.py`, `tamper.py`, `results/test.json`) and tests `tests/test_eval.py` and `tests/test_eval_results.py`; `sentinel/generator/personas.py` and `sentinel/sources/synthetic.py` gain the three hard-case personas. `docs/` arrives in D7.
