@@ -65,11 +65,9 @@ def test_deterministic_per_persona_and_seed(signer: MockRingsSigner) -> None:
 
 def test_personas_produce_distinct_batches(signer: MockRingsSigner) -> None:
     batches = {persona: generate_batch(persona, 3, signer) for persona in PERSONAS}
-    assert len({batch["batch_id"] for batch in batches.values()}) == 3
+    assert len({batch["batch_id"] for batch in batches.values()}) == len(PERSONAS)
     assert {batch["user_ref"] for batch in batches.values()} == {
-        "u_demo_genuine",
-        "u_demo_padded",
-        "u_demo_scripted_fake",
+        f"u_demo_{persona}" for persona in PERSONAS
     }
 
 
@@ -190,6 +188,64 @@ def test_scripted_fake_shape(signer: MockRingsSigner) -> None:
             assert _jaccard(texts[i], texts[j]) >= 0.85
 
 
+def test_genuine_fast_expert_shape(signer: MockRingsSigner) -> None:
+    batch = generate_batch("genuine_fast_expert", 0, signer)
+    tasks = _tasks(batch)
+    assert tasks
+    assert 6 <= len({event["session_id"] for event in batch["events"]}) <= 9
+    for task in tasks:
+        assert DIFFICULTY_MIN_SECONDS[task["difficulty"]] < _duration_seconds(task)
+        assert 400 <= task["interaction"]["gap_cv_milli"] <= 900
+        assert 25 <= task["interaction"]["actions"] <= 90
+        assert task["difficulty"] in (2, 3, 4)
+        assert task["skill_tags"][0] in ("python", "sql", "pandas")
+
+
+def test_genuine_night_owl_shape(signer: MockRingsSigner) -> None:
+    batch = generate_batch("genuine_night_owl", 3, signer)
+    starts = [event for event in batch["events"] if event["type"] == "session_start"]
+    assert 5 <= len(starts) <= 8
+    for event in starts:
+        hour = int(event["started_at"][11:13])
+        assert 20 <= hour <= 23
+    # The harder seeds include one over-18h cram session (tests R7); others do not.
+    from sentinel.rules import run_rules
+    from tests.helpers import context_from_signed_batch
+
+    triggered = []
+    for seed in range(20):
+        other = generate_batch("genuine_night_owl", seed, signer)
+        results = run_rules(context_from_signed_batch(other))
+        if any(result.rule_id == "R7" and result.findings for result in results):
+            triggered.append(seed)
+    assert triggered
+    assert len(triggered) < 20
+
+
+def test_careful_faker_shape(signer: MockRingsSigner) -> None:
+    batch = generate_batch("careful_faker", 0, signer)
+    tasks = _tasks(batch)
+    assert tasks
+    for task in tasks:
+        assert _duration_seconds(task) >= DIFFICULTY_MIN_SECONDS[task["difficulty"]]
+        assert 25 <= task["interaction"]["actions"] <= 120
+        assert 500 <= task["interaction"]["gap_cv_milli"] <= 1100
+        assert task["skill_tags"][0] in ("data-cleaning", "sql", "visualization")
+    by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for event in batch["events"]:
+        by_session[event["session_id"]].append(event)
+    for events in by_session.values():
+        session_start = _parse(events[0]["started_at"])
+        session_end = _parse(events[-1]["ended_at"])
+        total = (session_end - session_start).total_seconds()
+        idle = sum(
+            _duration_seconds(event) for event in events if event["type"] == "idle"
+        )
+        assert 0.20 <= idle / total <= 0.50
+        idle_events = [event for event in events if event["type"] == "idle"]
+        assert len(idle_events) == 1
+
+
 def test_synthetic_source_and_rings_stub(signer: MockRingsSigner) -> None:
     source = SyntheticSource("genuine", 7, signer)
     assert isinstance(source, LogSource)
@@ -269,14 +325,8 @@ def test_cli_all_personas_seeds(tmp_path: Path, keys_dir: Path) -> None:
         text=True,
     )
     files = sorted(path.name for path in out_dir.iterdir())
-    assert files == [
-        "genuine_0000.json",
-        "genuine_0001.json",
-        "padded_0000.json",
-        "padded_0001.json",
-        "scripted_fake_0000.json",
-        "scripted_fake_0001.json",
-    ]
+    expected = sorted(f"{persona}_{seed:04d}.json" for persona in PERSONAS for seed in (0, 1))
+    assert files == expected
 
 
 def test_cli_without_keys_fails_cleanly(tmp_path: Path) -> None:
@@ -304,7 +354,7 @@ def test_cli_without_keys_fails_cleanly(tmp_path: Path) -> None:
 
 def test_seed_and_persona_validation(signer: MockRingsSigner) -> None:
     with pytest.raises(ValueError):
-        generate_batch("careful_faker", 0, signer)  # hard cases arrive in D6
+        generate_batch("unknown_persona", 0, signer)
     with pytest.raises(ValueError):
         generate_batch("genuine", -1, signer)
     with pytest.raises(ValueError):

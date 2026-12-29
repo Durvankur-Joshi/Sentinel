@@ -21,6 +21,18 @@ _PROFILES: dict[str, dict[str, str]] = {
         "display_name": "Kabir Template",
         "college": "Model Institute of Technology",
     },
+    "genuine_fast_expert": {
+        "display_name": "Anaya Synthetic",
+        "college": "Synthetic Institute of Technology, Pune",
+    },
+    "genuine_night_owl": {
+        "display_name": "Dev Synthetic",
+        "college": "Sample State University",
+    },
+    "careful_faker": {
+        "display_name": "Tara Placeholder",
+        "college": "Model Institute of Technology",
+    },
 }
 
 
