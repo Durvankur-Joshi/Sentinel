@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sentinel — Worker wallet</title>
+  <title>Sentinel — Worker check</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/card.js" defer></script>
   <script src="/static/app.js" defer></script>
@@ -16,7 +16,7 @@
       <span class="brand-mark" aria-hidden="true">S</span>
       <div>
         <h1>Sentinel</h1>
-        <p>Worker wallet · demo</p>
+        <p>Worker check · demo</p>
       </div>
     </div>
     <div class="topbar-meta">
@@ -26,73 +26,131 @@
   </header>
 
   <main class="layout layout-single">
-    <section class="panel" id="flow-panel" aria-live="polite">
-      <div id="flow-error" class="alert alert-error" hidden></div>
+    <nav aria-label="Progress">
+      <ol class="stepper" id="stepper">
+        <li data-step="1"><span class="step-num">1</span><span class="step-label">Choose data</span></li>
+        <li data-step="2"><span class="step-num">2</span><span class="step-label">Consent</span></li>
+        <li data-step="3"><span class="step-num">3</span><span class="step-label">Check</span></li>
+        <li data-step="4"><span class="step-num">4</span><span class="step-label">Result</span></li>
+        <li data-step="5"><span class="step-num">5</span><span class="step-label">Issue and share</span></li>
+      </ol>
+    </nav>
 
-      <section class="card" id="step-load">
-        <h3>1 · Load your work logs</h3>
-        <p class="hint">Synthetic demo personas (nothing real). Each load adds one signed batch; the
-          server picks the next seed automatically.</p>
-        <div class="row">
-          <label for="persona">Persona</label>
-          <select id="persona">
-            <option value="genuine" selected>genuine — realistic work</option>
-            <option value="padded">padded — inflated volume</option>
-            <option value="scripted_fake">scripted_fake — generated log</option>
-          </select>
-          <button id="load-logs" class="btn" type="button">Load logs</button>
-        </div>
-        <div id="load-result" class="sub-result" hidden></div>
-      </section>
+    <div id="flow-error" class="alert alert-error" role="alert" hidden></div>
 
-      <section class="card" id="step-consent" hidden>
-        <h3>2 · Choose what the agent may read</h3>
-        <p class="hint">The validation only ever reads the sessions you tick here. This is the consent
-          the whole pipeline is scoped to.</p>
-        <div class="row">
-          <button id="select-all-sessions" class="btn btn-ghost" type="button">Tick all</button>
-          <button id="select-none-sessions" class="btn btn-ghost" type="button">Clear</button>
-        </div>
-        <ul id="session-list" class="plain-list"></ul>
-        <div class="row">
-          <label for="purpose">Purpose</label>
-          <input id="purpose" type="text" value="Share verified skills with an employer" size="40">
-        </div>
-        <div class="row">
-          <label for="ttl-days">Consent expires in (days)</label>
-          <input id="ttl-days" type="number" value="7" min="1" max="365">
-          <button id="give-consent" class="btn" type="button">Give consent</button>
-        </div>
-        <div id="consent-result" class="sub-result" hidden></div>
-      </section>
+    <section class="card" id="step-data" aria-labelledby="step-data-title">
+      <h3 id="step-data-title">1 · Choose data</h3>
+      <p class="hint">Pick a synthetic scenario. Each card is a fictional worker; the server generates
+        and signs a batch of work logs for it. Nothing here is real.</p>
+      <div class="demo-seed-row">
+        <button id="load-demo-scenarios" class="btn btn-ghost" type="button">Load demo scenarios</button>
+        <span id="seed-status" class="muted" role="status"></span>
+      </div>
+      <p id="seed-disabled" class="hint" hidden>Demo scenario loading is turned off. Set
+        <code>SENTINEL_DEMO_MODE=true</code> in <code>.env</code> and restart the server to enable it.</p>
+      <div id="seed-result" class="sub-result" hidden></div>
+      <div class="subsection-head">
+        <h4>Scenarios</h4>
+        <span id="persona-status" class="muted" role="status"></span>
+      </div>
+      <div id="data-error" class="alert alert-error" role="alert" hidden></div>
+      <div id="persona-empty" class="empty" hidden>No scenarios are available right now.</div>
+      <div id="persona-cards" class="persona-grid"></div>
+      <div id="load-result" class="sub-result" hidden></div>
+    </section>
 
-      <section class="card" id="step-run" hidden>
-        <h3>3 · Run the validation</h3>
-        <p class="hint">Deterministic rules R1–R8 run on exactly the consented sessions. The Evidence
-          Agent chooses read-only tools within its call budget; the LLM Reviewer is advice only. The
-          score and status below are computed by code from every finding.</p>
-        <div class="row">
-          <button id="run-validation" class="btn" type="button">Run validation</button>
-          <span id="run-status" class="badge"></span>
-        </div>
-        <div id="run-result" class="sub-result" hidden></div>
-        <div id="run-findings" class="sub-result" hidden></div>
-        <div id="run-agent" class="agent-note" hidden>
-          <h4>What the agent did</h4>
-          <div id="agent-log"></div>
-        </div>
-      </section>
+    <section class="card" id="step-consent" hidden aria-labelledby="step-consent-title">
+      <h3 id="step-consent-title">2 · Consent</h3>
+      <p class="hint">Choose which work sessions Sentinel may read. The check only ever uses the sessions
+        you tick here; nothing outside this consent is looked at.</p>
+      <p id="consent-user" class="muted" hidden></p>
+      <div class="row">
+        <button id="select-all-sessions" class="btn btn-ghost" type="button">Tick all</button>
+        <button id="select-none-sessions" class="btn btn-ghost" type="button">Clear</button>
+      </div>
+      <div id="consent-error" class="alert alert-error" role="alert" hidden></div>
+      <div id="session-empty" class="empty" hidden>No sessions were found for this worker. Load a scenario
+        with valid logs first.</div>
+      <ul id="session-list" class="plain-list"></ul>
+      <div class="row">
+        <label for="purpose">Purpose</label>
+        <input id="purpose" type="text" value="Share verified skills with an employer" size="40">
+      </div>
+      <div class="row">
+        <label for="ttl-days">Consent expires in (days)</label>
+        <input id="ttl-days" type="number" value="7" min="1" max="365">
+        <span id="consent-expiry" class="muted"></span>
+      </div>
+      <div class="row">
+        <button id="give-consent" class="btn" type="button">I consent</button>
+        <span id="consent-status" class="muted" role="status"></span>
+      </div>
+      <div id="consent-result" class="sub-result" hidden></div>
+    </section>
 
-      <section class="card" id="step-issue" hidden>
-        <h3>4 · Issue your signed record</h3>
-        <p class="hint">Only a <strong>verified</strong> result can become a record. The issuer signs
-          the visible payload; your name, college, skills and stats are hidden behind salted digests
-          until you choose to reveal them.</p>
-        <div class="row">
-          <button id="issue-record" class="btn" type="button">Issue record</button>
+    <section class="card" id="step-check" hidden aria-labelledby="step-check-title">
+      <h3 id="step-check-title">3 · Check</h3>
+      <p class="hint">Sentinel runs deterministic rules R1–R8 on exactly the sessions you consented to.
+        The Evidence Agent can only pick read-only tools within its call budget, and the LLM Reviewer is advice only.
+        The score and status are computed in code from every finding.</p>
+      <div class="row">
+        <button id="run-validation" class="btn" type="button">Run check</button>
+        <span id="run-status" class="muted" role="status"></span>
+      </div>
+      <div id="check-error" class="alert alert-error" role="alert" hidden></div>
+      <div id="run-result" class="sub-result" hidden></div>
+      <div id="run-agent" class="agent-note" hidden>
+        <h4>What the agent did</h4>
+        <div id="agent-log"></div>
+      </div>
+    </section>
+
+    <section class="card" id="step-result" hidden aria-labelledby="step-result-title">
+      <h3 id="step-result-title">4 · Result</h3>
+      <div id="result-error" class="alert alert-error" role="alert" hidden></div>
+      <div id="result-loading" class="empty" hidden>Loading your result…</div>
+      <div id="result-banner" class="status-banner" hidden>
+        <div class="status-banner-head">
+          <span id="result-status-icon" class="status-icon" aria-hidden="true">•</span>
+          <div>
+            <h4 id="result-title"></h4>
+            <p id="result-subtitle"></p>
+          </div>
         </div>
-        <div id="record-result" class="sub-result" hidden></div>
-        <div id="summary-box" class="agent-note" hidden>
+        <p id="result-detail"></p>
+        <div id="result-next" class="result-next"></div>
+      </div>
+      <div id="result-meta" class="sub-result" hidden></div>
+      <div id="result-review" class="sub-result" hidden></div>
+      <div id="result-findings" hidden>
+        <h4>What was found</h4>
+        <div id="findings-list"></div>
+      </div>
+      <div id="result-event-detail" class="sub-result" hidden></div>
+      <div class="limitations-box" id="result-limitations-box" hidden>
+        <strong>What this result does not prove</strong>
+        <p id="result-limitations" class="muted"></p>
+      </div>
+    </section>
+
+    <section class="card" id="step-share" hidden aria-labelledby="step-share-title">
+      <h3 id="step-share-title">5 · Issue and share</h3>
+      <p class="hint">Only a <strong>verified</strong> result can become a signed record. The issuer signs the
+        visible part; your name, college, skills and stats stay hidden behind salted digests until you
+        choose to reveal them.</p>
+      <div class="limitations-box">
+        <strong>What this record does not prove</strong>
+        <p id="share-limitations" class="muted"></p>
+      </div>
+      <div id="share-error" class="alert alert-error" role="alert" hidden></div>
+      <div class="row">
+        <button id="issue-record" class="btn" type="button">Issue record</button>
+        <span id="issue-status" class="muted" role="status"></span>
+      </div>
+      <div id="record-result" class="sub-result" hidden></div>
+
+      <div id="record-actions" hidden>
+        <div id="summary-box" class="agent-note">
           <h4>Summary for employers <span class="tag">fact sheet + fixed limitations</span></h4>
           <div class="row">
             <label for="summary-lang">Language</label>
@@ -110,13 +168,12 @@
           <input id="revoke-reason" type="text" size="32" placeholder="e.g. applying elsewhere">
           <button id="revoke-record" class="btn btn-danger" type="button">Revoke record</button>
         </div>
-      </section>
+      </div>
 
-      <section class="card" id="step-share" hidden>
-        <h3>5 · Share with one employer</h3>
-        <p class="hint">Pick the fields to reveal, name the audience, set how long the link lives.
-          Name and college stay hidden unless you tick them. The presentation is bound to that one
-          audience and expires — a different employer cannot reuse it.</p>
+      <div id="share-controls" hidden>
+        <h4 class="subsection-title">Share with one employer</h4>
+        <p class="hint">Pick the fields to reveal, name the audience, and set how long the link lives. Name
+          and college stay hidden unless you tick them. The link is bound to that one audience and expires.</p>
         <fieldset class="field-toggles">
           <legend>Reveal fields</legend>
           <label><input type="checkbox" id="field-name"> name</label>
@@ -134,21 +191,22 @@
         <div class="row">
           <label for="ttl-minutes">Link expires in (minutes)</label>
           <input id="ttl-minutes" type="number" value="120" min="1" max="10080">
-          <button id="create-presentation" class="btn" type="button">Create presentation</button>
+          <button id="create-presentation" class="btn" type="button">Create share link</button>
+          <span id="share-status" class="muted" role="status"></span>
         </div>
         <div id="share-result" class="sub-result" hidden></div>
-      </section>
 
-      <section class="card" id="step-card" hidden>
-        <h3>Share card</h3>
-        <p class="hint">Rendered in your browser. The QR code is generated on the server. Download as
-          PNG needs the html-to-image helper; the link works without it.</p>
-        <div class="row">
-          <button id="copy-link" class="btn btn-ghost" type="button">Copy link</button>
-          <button id="download-card" class="btn btn-ghost" type="button" hidden>Download PNG</button>
+        <div id="step-card" class="share-card-block" hidden>
+          <h3>Share card</h3>
+          <p class="hint">Rendered in your browser. The QR code is generated on the server. Downloading a
+            PNG needs the html-to-image helper; the link works without it.</p>
+          <div class="row">
+            <button id="copy-link" class="btn btn-ghost" type="button">Copy link</button>
+            <button id="download-card" class="btn btn-ghost" type="button" hidden>Download PNG</button>
+          </div>
+          <div id="share-card" class="share-card-slot"></div>
         </div>
-        <div id="share-card" class="share-card-slot"></div>
-      </section>
+      </div>
     </section>
   </main>
 </body>

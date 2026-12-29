@@ -69,7 +69,7 @@ from sentinel.review import (
     list_review_queue,
 )
 from sentinel.rules import RULE_TITLES
-from sentinel.summary import Language, summary_for_language
+from sentinel.summary import LIMITATIONS_EN, Language, summary_for_language
 from sentinel.validation import (
     ValidationRequestError,
     findings_for_validation,
@@ -342,6 +342,7 @@ def _validation_payload(db: Session, validation: Validation) -> dict[str, Any]:
         "rules_version": validation.rules_version,
         "llm_used": validation.llm_used,
         "created_at": validation.created_at,
+        "limitations": LIMITATIONS_EN,
         "route_reasons": result.get("route_reasons", []),
         "findings": findings,
         "rules": result.get("rules", []),
