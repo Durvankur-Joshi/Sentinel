@@ -6,7 +6,7 @@ hashed or signed structure (spec rule: integers and strings only).
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
@@ -102,3 +102,26 @@ class IngestResult(BaseModel):
     checks: list[CheckResult]
     event_count: int
     stored: bool
+
+
+def clean_schema_for_gemini(model: type[BaseModel]) -> dict[str, Any]:
+    """Return pydantic's JSON schema with `additionalProperties` stripped.
+
+    The google-genai SDK forwards the schema verbatim to the API, which rejects
+    `additionalProperties: false` (emitted by pydantic's `extra="forbid"`). We
+    drop the key and recurse into nested objects and array items so every
+    sub-schema passes validation.
+    """
+    schema = model.model_json_schema()
+    _strip_additional_properties(schema)
+    return schema
+
+
+def _strip_additional_properties(node: Any) -> None:
+    if isinstance(node, dict):
+        node.pop("additionalProperties", None)
+        for value in node.values():
+            _strip_additional_properties(value)
+    elif isinstance(node, list):
+        for item in node:
+            _strip_additional_properties(item)

@@ -29,6 +29,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from sentinel.config import Settings
+from sentinel.schemas import clean_schema_for_gemini
 
 Language = Literal["en", "hi", "mr"]
 LANGUAGES: tuple[Language, ...] = ("en", "hi", "mr")
@@ -312,7 +313,7 @@ def _generate_text(
             system_instruction=system,
             temperature=0,
             response_mime_type="application/json",
-            response_schema=SummaryText,
+            response_schema=clean_schema_for_gemini(SummaryText),
         )
         try:
             response = client.models.generate_content(

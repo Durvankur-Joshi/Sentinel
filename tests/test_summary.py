@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from sentinel.config import Settings
 from sentinel.generator.mock_signer import MockRingsSigner
+from sentinel.schemas import clean_schema_for_gemini
 from sentinel.summary import (
     LIMITATIONS_BY_LANG,
     LIMITATIONS_EN,
@@ -199,7 +200,7 @@ def test_mocked_paraphrase_and_translation_are_accepted() -> None:
     en_config = en_call["config"]
     assert en_config.temperature == 0
     assert en_config.response_mime_type == "application/json"
-    assert en_config.response_schema is SummaryText
+    assert en_config.response_schema == clean_schema_for_gemini(SummaryText)
     assert "13" in en_call["contents"] and "8461" in en_call["contents"]
     assert "Hindi" in hi_call["contents"]
     assert "Marathi" in mr_call["contents"]

@@ -33,6 +33,7 @@ from sentinel.constants import LLM_FORCE_REVIEW_CONFIDENCE_BP
 from sentinel.crypto import sha256_hex
 from sentinel.db import utc_now_iso, write_audit
 from sentinel.rules.base import RuleContext, RuleFinding
+from sentinel.schemas import clean_schema_for_gemini
 from sentinel.scoring import LLM_RULE_ID, llm_weight_for_severity
 
 MAX_ARTIFACT_EXCERPTS = 5
@@ -285,7 +286,7 @@ def _generate(
         system_instruction=request.system_instruction,
         temperature=0,
         response_mime_type="application/json",
-        response_schema=ReviewOut,
+        response_schema=clean_schema_for_gemini(ReviewOut),
     )
     return client.models.generate_content(
         model=model,

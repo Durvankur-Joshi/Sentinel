@@ -21,6 +21,7 @@ from sentinel.llm_review import (
 )
 from sentinel.models import AuditLog, Finding, ReviewItem
 from sentinel.rules import RuleFinding
+from sentinel.schemas import clean_schema_for_gemini
 from sentinel.validation import run_validation
 from tests.fakes import FakeClient, TextResponse
 from tests.helpers import (
@@ -190,7 +191,7 @@ def test_consistent_verdict_changes_nothing_and_is_audited(
     config = client.models.calls[0]["config"]
     assert config.temperature == 0
     assert config.response_mime_type == "application/json"
-    assert config.response_schema is ReviewOut
+    assert config.response_schema == clean_schema_for_gemini(ReviewOut)
     assert config.system_instruction == LLM_SYSTEM_PROMPT
     assert getattr(config, "tools", None) in (None, [])
 

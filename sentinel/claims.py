@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 from sentinel.config import Settings
 from sentinel.db import utc_now_iso, write_audit
 from sentinel.models import Validation
+from sentinel.schemas import clean_schema_for_gemini
 from sentinel.skills_vocab import ALIASES, CANONICAL_SKILLS, normalise
 from sentinel.summary import build_fact_sheet
 
@@ -350,7 +351,7 @@ def _generate(client: Any, *, model: str, user_content: str) -> Any:
         system_instruction=EXTRACT_SYSTEM_PROMPT,
         temperature=0,
         response_mime_type="application/json",
-        response_schema=ClaimsOut,
+        response_schema=clean_schema_for_gemini(ClaimsOut),
     )
     return client.models.generate_content(
         model=model,
