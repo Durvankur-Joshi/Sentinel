@@ -1743,6 +1743,53 @@ details.more-events {
   white-space: nowrap;
 }
 
+.score-gauge {
+  background: var(--surface-2);
+  border-radius: var(--radius-pill);
+  height: 8px;
+  margin-top: var(--space-2);
+  overflow: hidden;
+  width: 100%;
+}
+
+.score-gauge > span {
+  background: var(--green);
+  display: block;
+  height: 100%;
+}
+
+.score-gauge.is-warn > span {
+  background: var(--status-review);
+}
+
+.score-gauge.is-bad > span {
+  background: var(--status-flagged);
+}
+
+.waiting-indicator {
+  color: var(--muted);
+  font-size: var(--text-small);
+  margin-left: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.waiting-dots {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--gold);
+  animation: waiting-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes waiting-pulse {
+  0% { opacity: 0.3; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.2); }
+  100% { opacity: 0.3; transform: scale(0.8); }
+}
+
 .demo-seed-row,
 .subsection-head {
   align-items: center;

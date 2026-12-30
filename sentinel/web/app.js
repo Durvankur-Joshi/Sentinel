@@ -27,6 +27,23 @@ const state = {
   claimSamples: [],
 };
 
+const EXPECTED_OUTCOME = {
+  genuine: "verified",
+  padded: "needs_review",
+  scripted_fake: "flagged",
+  unverifiable: "unverifiable",
+  genuine_fast_expert: "verified",
+  genuine_night_owl: "needs_review",
+  careful_faker: "needs_review",
+};
+
+const EXPECTED_LABEL = {
+  verified: "Expected: verified",
+  needs_review: "Expected: needs review",
+  flagged: "Expected: flagged",
+  unverifiable: "Expected: unverifiable",
+};
+
 /* ---------- DOM + format helpers (same pattern as review.js) ---------- */
 
 function appendChildren(node, children) {
@@ -238,6 +255,7 @@ function renderPersonas() {
       },
       h("h4", { text: persona.title || persona.id }),
       h("p", { class: "muted", text: persona.description || "" }),
+      h("span", { class: "mini-tag", text: EXPECTED_LABEL[EXPECTED_OUTCOME[persona.id]] || "" }),
       button,
     );
     wrap.appendChild(card);
@@ -743,12 +761,20 @@ function renderResult(detail) {
       }),
     );
   } else if (detail.status === "needs_review") {
+    const waiting = h("span", {
+      class: "waiting-indicator",
+      text: "Waiting for reviewer decision…",
+    });
+    waiting.appendChild(
+      h("span", { class: "waiting-dots", "aria-hidden": "true", text: "" }),
+    );
     next.append(
       h("a", { class: "btn", href: "/review", text: "Open the review console →" }),
-      h("span", { class: "muted", text: " Decide the case there; this page updates here automatically." }),
+      waiting,
     );
   }
 
+  const scoreBp = Number(detail.score_bp || 0);
   const meta = $("result-meta");
   meta.textContent = "";
   meta.classList.remove("status-banner");
@@ -760,11 +786,23 @@ function renderResult(detail) {
       h("strong", { text: `${pct(detail.score_bp)} (${detail.score_bp} out of 10000)` }),
       detail.reviewed ? " · reviewed by a human" : "",
     ),
+    h(
+      "div",
+      { class: "score-gauge", role: "progressbar", "aria-label": "Validation score", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": String(Math.round(scoreBp / 100)) },
+      h("span", { id: "result-score-gauge-fill" }),
+    ),
     h("p", {
       class: "muted",
       text: `Checked ${Array.isArray(detail.sessions) ? detail.sessions.length : 0} consented session(s) · rules version ${detail.rules_version || "—"}`,
     }),
   );
+  const fill = $("result-score-gauge-fill");
+  if (fill) fill.style.width = `${Math.max(0, Math.min(100, scoreBp / 100))}%`;
+  const metaGauge = meta.querySelector(".score-gauge");
+  if (metaGauge) {
+    metaGauge.classList.toggle("is-warn", scoreBp < 8000 && scoreBp >= 5000);
+    metaGauge.classList.toggle("is-bad", scoreBp < 5000);
+  }
   const reviewBox = $("result-review");
   reviewBox.textContent = "";
   if (detail.review) {
