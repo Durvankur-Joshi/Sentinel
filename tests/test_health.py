@@ -181,6 +181,22 @@ def test_health_endpoint_reports_components_and_hides_secrets(
         assert "ab" * 20 not in response.text
 
 
+def test_liveness_probe_returns_ok_without_touching_health_components(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        sentinel_db=str(tmp_path / "liveness.db"),
+        sentinel_keys_dir=str(tmp_path / "missing_keys"),
+    )
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        response = client.get("/healthz")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+    assert not (tmp_path / "missing_keys").exists()
+
+
 def test_health_reports_fallback_llm_and_missing_keys_without_creating_them(
     tmp_path: Path, session_factory: sessionmaker[Session]
 ) -> None:

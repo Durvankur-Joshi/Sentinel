@@ -138,6 +138,22 @@ For the demo, the deployer wallet is owner and an allowed issuer. Use MetaMask w
 
 The live A1 deployment is recorded in [`docs/anchors.md`](docs/anchors.md): the registry address, deploy transaction, three anchored demo records (one later revoked on-chain), an unanchored amber case, and the verifier links for each state. Fresh clones seed their own records with new random ids, so their demo records start unanchored until someone spends testnet gas — that assumption is stated in the same file.
 
+### Deploy on Render (single service: API + web pages)
+
+Sentinel is one FastAPI service (no separate frontend, no external database). The repo ships a Render Blueprint:
+
+```bash
+# Push the repo (render.yaml and scripts/render-start.sh are committed; .env/keys/data are git-ignored)
+git push
+```
+
+1. Render Dashboard → **New → Blueprint** → pick the repo. Render reads `render.yaml` and creates the `sentinel` web service with a 1 GB persistent disk at `/var/data` (requires a paid Starter instance — free instances have no disk and lose keys/DB on deploy).
+2. Fill the optional secrets when prompted: `GEMINI_API_KEY`, `SEPOLIA_RPC_URL`, `REGISTRY_ADDRESS` (leave blank to skip; the app falls back cleanly). `SENTINEL_DEMO_MODE=true` is set in the blueprint.
+3. Deploy. `scripts/render-start.sh` points the DB and keys at `/var/data`, runs `python -m sentinel.keys init` (creates missing keys once, keeps them on every later deploy) and starts Uvicorn on `$PORT`. Render's health check is `GET /healthz`.
+4. Verify: `curl https://<your-service>.onrender.com/healthz` and `/api/health`; seed with `curl -X POST https://<your-service>.onrender.com/api/demo/seed`; open `/app`.
+
+Full steps, backups, security notes and troubleshooting: [`docs/deploy-render.md`](docs/deploy-render.md).
+
 ### Tests and checks
 
 ```bash

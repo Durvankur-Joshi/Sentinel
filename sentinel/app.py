@@ -913,6 +913,11 @@ def create_app(
             "demo_mode": bool(settings.sentinel_demo_mode),
         }
 
+    @app.get("/healthz", include_in_schema=False)
+    def liveness() -> dict[str, str]:
+        """Fast liveness probe for hosting platforms; never touches DB, keys or RPC."""
+        return {"status": "ok"}
+
     @app.get("/api/config/demo")
     def get_demo_config() -> dict[str, Any]:
         """Demo-mode flag plus chain config, so pages show or hide demo-only controls."""
