@@ -1,39 +1,22 @@
-# Render Blueprint for Sentinel (single FastAPI service: API + web pages).
-#
-# Deploy: push this repo to GitHub, then Render Dashboard -> New -> Blueprint ->
-# pick the repo. Render reads this file, creates the service and the disk, and
-# asks for the `sync: false` secrets (Gemini key / Sepolia settings, all optional).
-#
-# IMPORTANT: the persistent disk requires a paid instance (Starter or higher).
-# Free instances have an ephemeral filesystem, so keys and the SQLite DB would be
-# lost on every deploy and older share links would stop verifying.
 services:
   - type: web
     name: sentinel
     runtime: python
-    plan: starter
+    plan: free
     buildCommand: pip install .
-    startCommand: bash scripts/render-start.sh
+    startCommand: python -m sentinel.keys init && python -m sentinel.demo seed && bash scripts/render-start.sh
     healthCheckPath: /healthz
-    autoDeploy: true
-    disk:
-      name: sentinel-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
-      # Persistent storage (SQLite DB + signing keys live on the disk).
       - key: SENTINEL_DATA_DIR
-        value: /var/data
+        value: /tmp/sentinel
       - key: SENTINEL_DB
-        value: /var/data/sentinel.db
+        value: /tmp/sentinel/sentinel.db
       - key: SENTINEL_KEYS_DIR
-        value: /var/data/keys
-      # Demo features (seeding, Load demo scenarios buttons). Set "false" to lock down.
+        value: /tmp/sentinel/keys
       - key: SENTINEL_DEMO_MODE
         value: "true"
-      # Optional secrets: enter values in the Render dashboard (leave blank to skip).
       - key: GEMINI_API_KEY
         sync: false
       - key: SEPOLIA_RPC_URL
